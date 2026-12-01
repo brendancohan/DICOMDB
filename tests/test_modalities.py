@@ -38,3 +38,18 @@ def test_modality_crud_with_multiple_ae_titles(authed_client: TestClient) -> Non
     del_resp = authed_client.post(f"{detail_url}/delete", follow_redirects=False)
     assert del_resp.status_code == 303
     assert "CT Scanner 1" not in authed_client.get("/").text
+
+
+def test_inventory_search_with_empty_destination_id(authed_client: TestClient):
+    authed_client.post(
+        "/modalities/new",
+        data={
+            "device_name": "Searchable CT",
+            "modality_type": "CT",
+            "status": "Active",
+        },
+        follow_redirects=False,
+    )
+    resp = authed_client.get("/?q=Searchable&modality_type=&status=&location=&destination_id=")
+    assert resp.status_code == 200
+    assert "Searchable CT" in resp.text

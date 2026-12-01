@@ -19,15 +19,14 @@
           <span class="badge badge-danger">{{ conflict_count }}</span>
         {% endif %}
       </a>
-      <a href="/import" class="nav-link {% if active_nav == 'import' %}active{% endif %}">Import .docx</a>
+      {% if not is_admin %}
+        <a href="/import" class="nav-link {% if active_nav == 'import' %}active{% endif %}">Import .docx</a>
+      {% endif %}
       <a href="/audit" class="nav-link {% if active_nav == 'audit' %}active{% endif %}">Audit Log</a>
       <a href="/backup" class="nav-link {% if active_nav == 'backup' %}active{% endif %}">Admin / Backup</a>
     </div>
     <div class="topbar-right">
-      <label class="editor-box" title="Optional initials/name recorded in the Audit Log">
-        Editor:
-        <input type="text" id="global-editor-label" placeholder="Initials" maxlength="32">
-      </label>
+      <span class="small muted" style="white-space:nowrap;">Signed in: <strong>{{ username }}</strong></span>
       <a href="/export/csv" class="nav-link">CSV</a>
       <a href="/export/xlsx" class="nav-link">Excel</a>
       <a href="/export/downtime" class="nav-link" target="_blank">Downtime Binder</a>
@@ -38,6 +37,11 @@
   </header>
 
   <main class="container">
+    {% if is_admin and active_nav in ('inventory', 'destinations', 'fields') %}
+      <div class="alert" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af;">
+        Signed in as <strong>{{ username }}</strong> (read-only view). Sign in with a named user account to add or edit inventory documentation.
+      </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 

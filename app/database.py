@@ -2,6 +2,9 @@ import sqlite3
 from pathlib import Path
 
 
+DEFAULT_MODALITY_TYPES = ("CT", "MR", "US", "DX", "CR", "MG", "XA", "NM", "PT", "RF", "OTHER")
+
+
 def get_connection(db_path: str) -> sqlite3.Connection:
     """Open a SQLite connection configured with WAL mode, foreign keys, and Row factory."""
     path = Path(db_path)
@@ -18,6 +21,15 @@ SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 CREATE TABLE IF NOT EXISTS modalities (
@@ -92,6 +104,13 @@ CREATE TABLE IF NOT EXISTS audit_log (
     timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS modality_types (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_ae_title ON modality_ae_titles(ae_title);
 CREATE INDEX IF NOT EXISTS idx_ae_modality ON modality_ae_titles(modality_id);
 CREATE INDEX IF NOT EXISTS idx_routes_modality ON modality_routes(modality_id);
@@ -101,10 +120,27 @@ CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp DESC);
 
 
 def init_db(db_path: str) -> None:
-    """Initialize the database schema and indexes."""
+    """Initialize the database schema, indexes, and default modality types."""
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        count = conn.execute("SELECT COUNT(*) FROM modality_types").fetchone()[0]
+        if count == 0:
+            for idx, name in enumerate(DEFAULT_MODALITY_TYPES, start=1):
+                conn.execute(
+                    "INSERT OR IGNORE INTO modality_types (name, display_order) VALUES (?, ?)",
+                    (name, idx),
+                )
+        next_order = conn.execute("SELECT COALESCE(MAX(display_order), 0) FROM modality_types").fetchone()[0]
+        existing_rows = conn.execute(
+            "SELECT DISTINCT modality_type FROM modalities WHERE TRIM(modality_type) != '' ORDER BY modality_type ASC"
+        ).fetchall()
+        for row in existing_rows:
+            next_order += 1
+            conn.execute(
+                "INSERT OR IGNORE INTO modality_types (name, display_order) VALUES (?, ?)",
+                (row["modality_type"].strip(), next_order),
+            )
         conn.commit()
     finally:
         conn.close()

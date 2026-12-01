@@ -9,15 +9,17 @@
   <form method="get" action="/audit" class="form-grid" style="align-items:end;">
     <div class="field">
       <label for="q">Search</label>
-      <input id="q" name="q" type="text" value="{{ q }}" placeholder="Device, editor, field...">
+      <input id="q" name="q" type="text" value="{{ q }}" placeholder="Device, user, field...">
     </div>
     <div class="field">
       <label for="entity_type">Entity</label>
       <select id="entity_type" name="entity_type">
         <option value="">All</option>
         <option value="modality" {% if entity_type == 'modality' %}selected{% endif %}>Modality</option>
+        <option value="modality_type" {% if entity_type == 'modality_type' %}selected{% endif %}>Modality Type</option>
         <option value="destination" {% if entity_type == 'destination' %}selected{% endif %}>Destination</option>
         <option value="field_definition" {% if entity_type == 'field_definition' %}selected{% endif %}>Custom Field</option>
+        <option value="user" {% if entity_type == 'user' %}selected{% endif %}>User Account</option>
       </select>
     </div>
     <div class="field">
@@ -42,7 +44,7 @@
     <thead>
       <tr>
         <th>Timestamp</th>
-        <th>Editor</th>
+        <th>User</th>
         <th>Entity</th>
         <th>Action</th>
         <th>Details</th>

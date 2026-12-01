@@ -3,6 +3,8 @@ import re
 import sqlite3
 from typing import Any, Optional
 
+from app.auth import hash_password, is_admin_user
+
 MODALITY_TYPES = ["CT", "MR", "US", "DX", "CR", "MG", "XA", "NM", "PT", "RF", "OTHER"]
 MODALITY_STATUSES = ["Active", "Maintenance", "Decommissioned"]
 FIELD_TYPES = ["text", "number", "dropdown", "boolean", "date", "textarea", "url"]
@@ -197,6 +199,152 @@ def move_field_order(conn: sqlite3.Connection, field_id: int, direction: str) ->
     a, b = rows[idx], rows[swap_idx]
     conn.execute("UPDATE field_definitions SET display_order = ? WHERE id = ?", (b["display_order"], a["id"]))
     conn.execute("UPDATE field_definitions SET display_order = ? WHERE id = ?", (a["display_order"], b["id"]))
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Modality Types
+# ---------------------------------------------------------------------------
+
+def list_modality_types(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute(
+        "SELECT name FROM modality_types ORDER BY display_order ASC, id ASC"
+    ).fetchall()
+    return [r["name"] for r in rows] if rows else list(MODALITY_TYPES)
+
+
+def list_modality_type_records(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT mt.id, mt.name, mt.display_order, COUNT(m.id) AS modality_count
+        FROM modality_types mt
+        LEFT JOIN modalities m ON m.modality_type = mt.name
+        GROUP BY mt.id
+        ORDER BY mt.display_order ASC, mt.id ASC
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_modality_type(conn: sqlite3.Connection, name: str, editor_label: str) -> dict[str, Any]:
+    cleaned = name.strip()
+    if not cleaned or len(cleaned) > 32:
+        raise ValueError("Modality type name must be between 1 and 32 characters.")
+    if conn.execute(
+        "SELECT 1 FROM modality_types WHERE name = ? COLLATE NOCASE", (cleaned,)
+    ).fetchone():
+        raise ValueError(f"Modality type '{cleaned}' already exists.")
+    max_order = conn.execute("SELECT COALESCE(MAX(display_order), 0) FROM modality_types").fetchone()[0]
+    cur = conn.execute(
+        "INSERT INTO modality_types (name, display_order) VALUES (?, ?)",
+        (cleaned, max_order + 1),
+    )
+    type_id = cur.lastrowid
+    record_audit(
+        conn,
+        "modality_type",
+        type_id,
+        cleaned,
+        "create",
+        editor_label,
+        {"name": cleaned},
+    )
+    conn.commit()
+    return dict(conn.execute("SELECT * FROM modality_types WHERE id = ?", (type_id,)).fetchone())
+
+
+def update_modality_type(
+    conn: sqlite3.Connection, type_id: int, new_name: str, editor_label: str
+) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM modality_types WHERE id = ?", (type_id,)).fetchone()
+    if not row:
+        raise ValueError("Modality type not found.")
+    cleaned = new_name.strip()
+    if not cleaned or len(cleaned) > 32:
+        raise ValueError("Modality type name must be between 1 and 32 characters.")
+    if conn.execute(
+        "SELECT 1 FROM modality_types WHERE name = ? COLLATE NOCASE AND id != ?",
+        (cleaned, type_id),
+    ).fetchone():
+        raise ValueError(f"Modality type '{cleaned}' already exists.")
+
+    old_name = row["name"]
+    if old_name == cleaned:
+        return {
+            "id": type_id,
+            "old_name": old_name,
+            "name": cleaned,
+            "updated_modalities": 0,
+            "changed": False,
+        }
+
+    conn.execute("UPDATE modality_types SET name = ? WHERE id = ?", (cleaned, type_id))
+    cur = conn.execute(
+        "UPDATE modalities SET modality_type = ? WHERE modality_type = ?",
+        (cleaned, old_name),
+    )
+    updated_count = cur.rowcount
+    record_audit(
+        conn,
+        "modality_type",
+        type_id,
+        cleaned,
+        "update",
+        editor_label,
+        {"name": {"old": old_name, "new": cleaned}, "updated_modalities": updated_count},
+    )
+    conn.commit()
+    return {
+        "id": type_id,
+        "old_name": old_name,
+        "name": cleaned,
+        "updated_modalities": updated_count,
+        "changed": True,
+    }
+
+
+def delete_modality_type(conn: sqlite3.Connection, type_id: int, editor_label: str) -> str:
+    row = conn.execute("SELECT * FROM modality_types WHERE id = ?", (type_id,)).fetchone()
+    if not row:
+        raise ValueError("Modality type not found.")
+    total = conn.execute("SELECT COUNT(*) FROM modality_types").fetchone()[0]
+    if total <= 1:
+        raise ValueError("Cannot delete the last remaining modality type.")
+    in_use = conn.execute(
+        "SELECT COUNT(*) FROM modalities WHERE modality_type = ?", (row["name"],)
+    ).fetchone()[0]
+    if in_use > 0:
+        raise ValueError(
+            f"Cannot delete '{row['name']}' because {in_use} modality(ies) currently use it. "
+            "Rename it or reassign those modalities first."
+        )
+    conn.execute("DELETE FROM modality_types WHERE id = ?", (type_id,))
+    record_audit(
+        conn,
+        "modality_type",
+        type_id,
+        row["name"],
+        "delete",
+        editor_label,
+        {"deleted": row["name"]},
+    )
+    conn.commit()
+    return row["name"]
+
+
+def move_modality_type_order(conn: sqlite3.Connection, type_id: int, direction: str) -> None:
+    rows = conn.execute(
+        "SELECT id, display_order FROM modality_types ORDER BY display_order ASC, id ASC"
+    ).fetchall()
+    idx = next((i for i, r in enumerate(rows) if r["id"] == type_id), None)
+    if idx is None:
+        return
+    swap_idx = idx - 1 if direction == "up" else idx + 1
+    if swap_idx < 0 or swap_idx >= len(rows):
+        return
+    a, b = rows[idx], rows[swap_idx]
+    conn.execute("UPDATE modality_types SET display_order = ? WHERE id = ?", (b["display_order"], a["id"]))
+    conn.execute("UPDATE modality_types SET display_order = ? WHERE id = ?", (a["display_order"], b["id"]))
     conn.commit()
 
 
@@ -606,3 +754,124 @@ def list_audit_logs(
             d["changes"] = {}
         result.append(d)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Users
+# ---------------------------------------------------------------------------
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,32}$")
+
+
+def list_users(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, username, is_admin, is_active, created_at FROM users ORDER BY is_admin DESC, username ASC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_user(
+    conn: sqlite3.Connection, username: str, password: str, editor_label: str
+) -> dict[str, Any]:
+    cleaned = username.strip()
+    if not USERNAME_RE.match(cleaned):
+        raise ValueError(
+            "Username must be 2-32 characters using letters, numbers, '.', '_', or '-'."
+        )
+    if not password:
+        raise ValueError("Password cannot be empty.")
+    if conn.execute(
+        "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (cleaned,)
+    ).fetchone():
+        raise ValueError(f"User '{cleaned}' already exists.")
+    cur = conn.execute(
+        "INSERT INTO users (username, password_hash, is_admin, is_active) VALUES (?, ?, 0, 1)",
+        (cleaned, hash_password(password)),
+    )
+    user_id = cur.lastrowid
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        cleaned,
+        "create",
+        editor_label,
+        {"username": cleaned},
+    )
+    conn.commit()
+    return dict(
+        conn.execute(
+            "SELECT id, username, is_admin, is_active, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
+
+
+def reset_user_password(
+    conn: sqlite3.Connection, user_id: int, new_password: str, editor_label: str
+) -> str:
+    row = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise ValueError("User not found.")
+    if not new_password:
+        raise ValueError("New password cannot be empty.")
+    conn.execute(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (hash_password(new_password), user_id),
+    )
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        row["username"],
+        "update",
+        editor_label,
+        {"password": "reset"},
+    )
+    conn.commit()
+    return row["username"]
+
+
+def toggle_user_active(
+    conn: sqlite3.Connection, user_id: int, editor_label: str
+) -> tuple[str, bool]:
+    row = conn.execute(
+        "SELECT id, username, is_active FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("User not found.")
+    if is_admin_user(row["username"]):
+        raise ValueError("Cannot disable the pacsadmin administrator account.")
+    new_active = 0 if row["is_active"] else 1
+    conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (new_active, user_id))
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        row["username"],
+        "update",
+        editor_label,
+        {"is_active": {"old": bool(row["is_active"]), "new": bool(new_active)}},
+    )
+    conn.commit()
+    return row["username"], bool(new_active)
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int, editor_label: str) -> str:
+    row = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise ValueError("User not found.")
+    if is_admin_user(row["username"]):
+        raise ValueError("Cannot delete the pacsadmin administrator account.")
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        row["username"],
+        "delete",
+        editor_label,
+        {"deleted": row["username"]},
+    )
+    conn.commit()
+    return row["username"]

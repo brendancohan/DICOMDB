@@ -91,7 +91,7 @@ def test_change_password_and_safety_download(authed_client: TestClient) -> None:
     ok_pw = authed_client.post(
         "/backup/password",
         data={
-            "current_password": "changeme",
+            "current_password": "testpass",
             "new_password": "newpass123",
             "confirm_password": "newpass123",
         },
@@ -102,7 +102,7 @@ def test_change_password_and_safety_download(authed_client: TestClient) -> None:
     authed_client.post("/logout", follow_redirects=False)
     login_new = authed_client.post(
         "/login",
-        data={"username": "pacsadmin", "password": "newpass123"},
+        data={"username": "testuser", "password": "newpass123"},
         follow_redirects=False,
     )
     assert login_new.status_code == 303

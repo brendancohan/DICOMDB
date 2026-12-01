@@ -1,4 +1,4 @@
-"""CLI utility to update the shared DicomDB account password."""
+"""CLI utility to update the pacsadmin administrator password."""
 import getpass
 import sys
 from pathlib import Path
@@ -12,7 +12,7 @@ from app.database import get_connection, init_db
 
 def main() -> None:
     init_db(settings.db_path)
-    pw1 = getpass.getpass("New shared password: ")
+    pw1 = getpass.getpass(f"New password for '{settings.username}': ")
     pw2 = getpass.getpass("Confirm password: ")
     if not pw1 or pw1 != pw2:
         print("Error: passwords did not match or were empty.")

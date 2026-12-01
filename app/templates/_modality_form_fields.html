@@ -6,7 +6,7 @@
       <input id="device_name" name="device_name" type="text" required value="{{ modality.device_name }}">
     </div>
     <div class="field">
-      <label for="modality_type">Modality Type *</label>
+      <label for="modality_type">Modality Type * <a href="/backup#modality-types" class="small" style="font-weight:normal; margin-left:0.4rem;">Manage</a></label>
       <select id="modality_type" name="modality_type">
         {% for t in modality_types %}
           <option value="{{ t }}" {% if modality.modality_type == t %}selected{% endif %}>{{ t }}</option>

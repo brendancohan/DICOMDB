@@ -8,11 +8,10 @@ from pydantic import BaseModel
 
 from app.auth import get_editor_label
 from app.config import settings
-from app.deps import base_context, get_db, require_user, templates
+from app.deps import base_context, get_db, require_standard_user, require_user, templates
 from app.dicom_utils import test_dicom_echo, test_tcp_connection, validate_ae_title
 from app.models import (
     MODALITY_STATUSES,
-    MODALITY_TYPES,
     ROUTE_DIRECTIONS,
     delete_modality,
     get_modality,
@@ -22,6 +21,7 @@ from app.models import (
     list_field_definitions,
     list_locations,
     list_modalities,
+    list_modality_types,
     save_modality,
 )
 
@@ -47,16 +47,17 @@ def inventory_page(
     modality_type: str = "",
     status: str = "",
     location: str = "",
-    destination_id: Optional[int] = None,
+    destination_id: str = "",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
+    parsed_destination_id = int(destination_id.strip()) if destination_id.strip().isdigit() else None
     modalities = list_modalities(
         conn,
         q=q,
         modality_type=modality_type,
         status=status,
         location=location,
-        destination_id=destination_id,
+        destination_id=parsed_destination_id,
     )
     field_defs = list_field_definitions(conn)
     destinations = list_destinations(conn)
@@ -72,24 +73,25 @@ def inventory_page(
             field_defs=field_defs,
             destinations=destinations,
             locations=locations,
-            modality_types=MODALITY_TYPES,
+            modality_types=list_modality_types(conn),
             modality_statuses=MODALITY_STATUSES,
             filters={
                 "q": q,
                 "modality_type": modality_type,
                 "status": status,
                 "location": location,
-                "destination_id": destination_id or "",
+                "destination_id": parsed_destination_id or "",
             },
         ),
     )
 
 
-@router.get("/modalities/new", response_class=HTMLResponse)
+@router.get("/modalities/new", response_class=HTMLResponse, dependencies=[Depends(require_standard_user)])
 def new_modality_page(
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
+    modality_types = list_modality_types(conn)
     return templates.TemplateResponse(
         request,
         "modality_form.html",
@@ -100,7 +102,7 @@ def new_modality_page(
             modality={
                 "id": None,
                 "device_name": "",
-                "modality_type": "CT",
+                "modality_type": modality_types[0] if modality_types else "OTHER",
                 "manufacturer": "",
                 "model": "",
                 "location": "",
@@ -113,7 +115,7 @@ def new_modality_page(
             },
             field_defs=list_field_definitions(conn),
             destinations=list_destinations(conn),
-            modality_types=MODALITY_TYPES,
+            modality_types=modality_types,
             modality_statuses=MODALITY_STATUSES,
             route_directions=ROUTE_DIRECTIONS,
             warnings=[],
@@ -135,7 +137,7 @@ async def _parse_modality_form(request: Request, field_defs: list[dict[str, Any]
 
     data = {
         "device_name": str(form.get("device_name") or ""),
-        "modality_type": str(form.get("modality_type") or "OTHER"),
+        "modality_type": str(form.get("modality_type") or "OTHER").strip() or "OTHER",
         "manufacturer": str(form.get("manufacturer") or ""),
         "model": str(form.get("model") or ""),
         "location": str(form.get("location") or ""),
@@ -184,7 +186,7 @@ async def _parse_modality_form(request: Request, field_defs: list[dict[str, Any]
     return data, ae_titles, routes, editor
 
 
-@router.post("/modalities/new")
+@router.post("/modalities/new", dependencies=[Depends(require_standard_user)])
 async def create_modality(
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
@@ -244,7 +246,7 @@ def modality_detail(
     )
 
 
-@router.get("/modalities/{modality_id}/clone", response_class=HTMLResponse)
+@router.get("/modalities/{modality_id}/clone", response_class=HTMLResponse, dependencies=[Depends(require_standard_user)])
 def clone_modality_page(
     modality_id: int,
     request: Request,
@@ -266,6 +268,9 @@ def clone_modality_page(
         }
         for ae in modality["ae_titles"]
     ] or [{"ae_title": "", "role_label": "Store", "ip_address": "", "port": "", "notes": ""}]
+    modality_types = list_modality_types(conn)
+    if modality["modality_type"] and modality["modality_type"] not in modality_types:
+        modality_types.append(modality["modality_type"])
     return templates.TemplateResponse(
         request,
         "modality_form.html",
@@ -276,7 +281,7 @@ def clone_modality_page(
             modality=modality,
             field_defs=list_field_definitions(conn),
             destinations=list_destinations(conn),
-            modality_types=MODALITY_TYPES,
+            modality_types=modality_types,
             modality_statuses=MODALITY_STATUSES,
             route_directions=ROUTE_DIRECTIONS,
             warnings=[],
@@ -284,7 +289,7 @@ def clone_modality_page(
     )
 
 
-@router.get("/modalities/{modality_id}/edit", response_class=HTMLResponse)
+@router.get("/modalities/{modality_id}/edit", response_class=HTMLResponse, dependencies=[Depends(require_standard_user)])
 def edit_modality_page(
     modality_id: int,
     request: Request,
@@ -295,6 +300,9 @@ def edit_modality_page(
         raise HTTPException(status_code=404, detail="Modality not found")
     if not modality["ae_titles"]:
         modality["ae_titles"] = [{"ae_title": "", "role_label": "Store", "ip_address": "", "port": "", "notes": ""}]
+    modality_types = list_modality_types(conn)
+    if modality["modality_type"] and modality["modality_type"] not in modality_types:
+        modality_types.append(modality["modality_type"])
     return templates.TemplateResponse(
         request,
         "modality_form.html",
@@ -305,7 +313,7 @@ def edit_modality_page(
             modality=modality,
             field_defs=list_field_definitions(conn),
             destinations=list_destinations(conn),
-            modality_types=MODALITY_TYPES,
+            modality_types=modality_types,
             modality_statuses=MODALITY_STATUSES,
             route_directions=ROUTE_DIRECTIONS,
             warnings=[],
@@ -313,7 +321,7 @@ def edit_modality_page(
     )
 
 
-@router.post("/modalities/{modality_id}/edit")
+@router.post("/modalities/{modality_id}/edit", dependencies=[Depends(require_standard_user)])
 async def update_modality(
     modality_id: int,
     request: Request,
@@ -334,7 +342,7 @@ async def update_modality(
     return RedirectResponse(url=f"/modalities/{modality_id}", status_code=303)
 
 
-@router.post("/modalities/{modality_id}/delete")
+@router.post("/modalities/{modality_id}/delete", dependencies=[Depends(require_standard_user)])
 async def remove_modality(
     modality_id: int,
     request: Request,

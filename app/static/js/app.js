@@ -1,29 +1,4 @@
 (function () {
-  // Sync "Editor Initials" across all forms via localStorage
-  const editorInput = document.getElementById("global-editor-label");
-  if (editorInput) {
-    const saved = localStorage.getItem("dicomdb_editor_label") || "";
-    editorInput.value = saved;
-    editorInput.addEventListener("input", () => {
-      localStorage.setItem("dicomdb_editor_label", editorInput.value.trim());
-    });
-  }
-
-  document.addEventListener("submit", (e) => {
-    const form = e.target;
-    if (!(form instanceof HTMLFormElement)) return;
-    const label = localStorage.getItem("dicomdb_editor_label") || "";
-    if (!label) return;
-    let hidden = form.querySelector('input[name="editor_label"]');
-    if (!hidden) {
-      hidden = document.createElement("input");
-      hidden.type = "hidden";
-      hidden.name = "editor_label";
-      form.appendChild(hidden);
-    }
-    hidden.value = label;
-  });
-
   // Column visibility toggles on inventory table
   const colToggles = document.querySelectorAll(".col-toggle");
   colToggles.forEach((cb) => {

@@ -4,18 +4,38 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app.auth import authenticate_user, get_editor_label, set_password
+from app.auth import (
+    authenticate_user,
+    get_current_user,
+    get_editor_label,
+    is_admin_user,
+    set_password,
+)
 from app.backup_utils import (
     create_backup_bytes,
     list_safety_backups,
     restore_database_from_bytes,
 )
 from app.config import settings
-from app.deps import base_context, get_db, require_user, templates
+from app.deps import base_context, get_db, require_admin, require_user, templates
 from app.dicom_utils import validate_ae_title
-from app.models import get_setting, record_audit, set_setting
+from app.models import (
+    create_modality_type,
+    create_user,
+    delete_modality_type,
+    delete_user,
+    get_setting,
+    list_modality_type_records,
+    list_users,
+    move_modality_type_order,
+    record_audit,
+    reset_user_password,
+    set_setting,
+    toggle_user_active,
+    update_modality_type,
+)
 
 router = APIRouter(dependencies=[Depends(require_user)])
 
@@ -34,6 +54,8 @@ def _backup_context(
         active_nav="backup",
         safety_backups=list_safety_backups(settings.db_path),
         default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
+        modality_type_records=list_modality_type_records(conn),
+        users=list_users(conn) if is_admin_user(get_current_user(request)) else [],
         message=message,
         error=error,
     )
@@ -149,15 +171,15 @@ def update_dicom_settings(
 
 
 @router.post("/backup/password", response_class=HTMLResponse)
-def change_shared_password(
+def change_own_password(
     request: Request,
     current_password: str = Form(...),
     new_password: str = Form(...),
     confirm_password: str = Form(...),
-    editor_label: str = Form(""),
+    current_user: str = Depends(require_user),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
-    if not authenticate_user(conn, settings.username, current_password):
+    if not authenticate_user(conn, current_user, current_password):
         return templates.TemplateResponse(
             request,
             "backup.html",
@@ -171,19 +193,203 @@ def change_shared_password(
             _backup_context(request, conn, error="New passwords did not match or were empty."),
             status_code=400,
         )
-    set_password(conn, new_password)
+    set_password(conn, new_password, username=current_user)
     record_audit(
         conn,
-        "settings",
+        "user",
         None,
-        settings.username,
+        current_user,
         "update",
-        get_editor_label(request, editor_label),
+        current_user,
         {"password": "updated"},
     )
     conn.commit()
     return templates.TemplateResponse(
         request,
         "backup.html",
-        _backup_context(request, conn, message="Shared account password updated."),
+        _backup_context(request, conn, message="Password updated."),
     )
+
+
+@router.post("/backup/users", response_class=HTMLResponse)
+def add_user(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    admin_user: str = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        created = create_user(conn, username, password, admin_user)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"User '{created['username']}' created."),
+    )
+
+
+@router.post("/backup/users/{user_id}/password", response_class=HTMLResponse)
+def admin_reset_password(
+    user_id: int,
+    request: Request,
+    new_password: str = Form(...),
+    admin_user: str = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        target_username = reset_user_password(conn, user_id, new_password, admin_user)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"Password reset for user '{target_username}'."),
+    )
+
+
+@router.post("/backup/users/{user_id}/toggle-active", response_class=HTMLResponse)
+def admin_toggle_user(
+    user_id: int,
+    request: Request,
+    admin_user: str = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        target_username, is_active = toggle_user_active(conn, user_id, admin_user)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    state = "enabled" if is_active else "disabled"
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"User '{target_username}' {state}."),
+    )
+
+
+@router.post("/backup/users/{user_id}/delete", response_class=HTMLResponse)
+def admin_delete_user(
+    user_id: int,
+    request: Request,
+    admin_user: str = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        deleted_username = delete_user(conn, user_id, admin_user)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"User '{deleted_username}' deleted."),
+    )
+
+
+@router.post("/backup/modality-types", response_class=HTMLResponse)
+def add_modality_type(
+    request: Request,
+    name: str = Form(...),
+    editor_label: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        created = create_modality_type(conn, name, get_editor_label(request, editor_label))
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"Modality type '{created['name']}' added."),
+    )
+
+
+@router.post("/backup/modality-types/{type_id}/update", response_class=HTMLResponse)
+def edit_modality_type(
+    type_id: int,
+    request: Request,
+    name: str = Form(...),
+    editor_label: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        result = update_modality_type(conn, type_id, name, get_editor_label(request, editor_label))
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    if not result["changed"]:
+        msg = f"Modality type '{result['name']}' unchanged."
+    elif result["updated_modalities"] > 0:
+        msg = (
+            f"Renamed modality type '{result['old_name']}' to '{result['name']}' "
+            f"(updated {result['updated_modalities']} modality(ies))."
+        )
+    else:
+        msg = f"Renamed modality type '{result['old_name']}' to '{result['name']}'."
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=msg),
+    )
+
+
+@router.post("/backup/modality-types/{type_id}/delete", response_class=HTMLResponse)
+def remove_modality_type(
+    type_id: int,
+    request: Request,
+    editor_label: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        deleted_name = delete_modality_type(conn, type_id, get_editor_label(request, editor_label))
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"Modality type '{deleted_name}' deleted."),
+    )
+
+
+@router.post("/backup/modality-types/{type_id}/move")
+def move_modality_type(
+    type_id: int,
+    direction: str = Form(...),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RedirectResponse:
+    move_modality_type_order(conn, type_id, direction)
+    return RedirectResponse(url="/backup#modality-types", status_code=303)

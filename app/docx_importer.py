@@ -1,7 +1,7 @@
 import io
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from docx import Document
 
@@ -15,7 +15,11 @@ _MODALITY_TYPES = ("CT", "MR", "US", "DX", "CR", "MG", "XA", "NM", "PT", "RF")
 _MODALITY_RE = re.compile(r"\b(" + "|".join(_MODALITY_TYPES) + r")\b")
 
 
-def extract_docx_data(file_bytes: bytes, filename: str = "") -> dict[str, Any]:
+def extract_docx_data(
+    file_bytes: bytes,
+    filename: str = "",
+    modality_types: Optional[list[str]] = None,
+) -> dict[str, Any]:
     """Extract paragraphs, tables, and heuristic DICOM field suggestions from a .docx file."""
     doc = Document(io.BytesIO(file_bytes))
 
@@ -47,8 +51,22 @@ def extract_docx_data(file_bytes: bytes, filename: str = "") -> dict[str, Any]:
     ]
     ae_candidates = list(dict.fromkeys(_AET_KEYWORD_RE.findall(full_text)))
 
-    modality_match = _MODALITY_RE.search(full_text) or _MODALITY_RE.search(filename)
-    suggested_type = modality_match.group(1) if modality_match else "OTHER"
+    if modality_types is not None:
+        searchable_types = sorted(
+            [t.strip() for t in modality_types if t.strip() and t.strip().upper() != "OTHER"],
+            key=len,
+            reverse=True,
+        )
+        if searchable_types:
+            pattern = re.compile(r"\b(" + "|".join(re.escape(t) for t in searchable_types) + r")\b")
+            modality_match = pattern.search(full_text) or pattern.search(filename)
+        else:
+            modality_match = None
+        fallback_type = "OTHER" if "OTHER" in modality_types else (modality_types[-1] if modality_types else "OTHER")
+    else:
+        modality_match = _MODALITY_RE.search(full_text) or _MODALITY_RE.search(filename)
+        fallback_type = "OTHER"
+    suggested_type = modality_match.group(1) if modality_match else fallback_type
 
     stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip() if filename else ""
     suggested_name = stem or (paragraphs[0][:80] if paragraphs else "")

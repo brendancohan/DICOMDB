@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.auth import get_editor_label
 from app.config import settings
-from app.deps import base_context, get_db, require_user, templates
+from app.deps import base_context, get_db, require_standard_user, require_user, templates
 from app.models import (
     DESTINATION_TYPES,
     delete_destination,
@@ -38,7 +38,7 @@ def destinations_page(
     )
 
 
-@router.post("/destinations")
+@router.post("/destinations", dependencies=[Depends(require_standard_user)])
 def create_destination(
     request: Request,
     name: str = Form(...),
@@ -47,7 +47,6 @@ def create_destination(
     ip_address: str = Form(""),
     port: str = Form(""),
     notes: str = Form(""),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
     save_destination(
@@ -61,7 +60,7 @@ def create_destination(
             "port": port,
             "notes": notes,
         },
-        editor_label=get_editor_label(request, editor_label),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url="/destinations", status_code=303)
 
@@ -91,7 +90,7 @@ def destination_detail(
     )
 
 
-@router.post("/destinations/{dest_id}/edit")
+@router.post("/destinations/{dest_id}/edit", dependencies=[Depends(require_standard_user)])
 def edit_destination(
     dest_id: int,
     request: Request,
@@ -101,7 +100,6 @@ def edit_destination(
     ip_address: str = Form(""),
     port: str = Form(""),
     notes: str = Form(""),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
     save_destination(
@@ -115,17 +113,16 @@ def edit_destination(
             "port": port,
             "notes": notes,
         },
-        editor_label=get_editor_label(request, editor_label),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url=f"/destinations/{dest_id}", status_code=303)
 
 
-@router.post("/destinations/{dest_id}/delete")
+@router.post("/destinations/{dest_id}/delete", dependencies=[Depends(require_standard_user)])
 def remove_destination(
     dest_id: int,
     request: Request,
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
-    delete_destination(conn, dest_id, get_editor_label(request, editor_label))
+    delete_destination(conn, dest_id, get_editor_label(request))
     return RedirectResponse(url="/destinations", status_code=303)

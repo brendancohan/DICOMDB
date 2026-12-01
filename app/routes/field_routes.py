@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.auth import get_editor_label
-from app.deps import base_context, get_db, require_user, templates
+from app.deps import base_context, get_db, require_standard_user, require_user, templates
 from app.models import (
     FIELD_TYPES,
     create_field_definition,
@@ -38,7 +38,7 @@ def fields_page(
     )
 
 
-@router.post("/fields")
+@router.post("/fields", dependencies=[Depends(require_standard_user)])
 def create_field(
     request: Request,
     label: str = Form(...),
@@ -47,7 +47,6 @@ def create_field(
     section: str = Form("General"),
     show_in_table: str = Form(""),
     is_required: str = Form(""),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
     options = [o.strip() for o in options_text.split(",") if o.strip()]
@@ -59,12 +58,12 @@ def create_field(
         section=section,
         show_in_table=bool(show_in_table),
         is_required=bool(is_required),
-        editor_label=get_editor_label(request, editor_label),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url="/fields", status_code=303)
 
 
-@router.post("/fields/{field_id}/update")
+@router.post("/fields/{field_id}/update", dependencies=[Depends(require_standard_user)])
 def edit_field(
     field_id: int,
     request: Request,
@@ -73,7 +72,6 @@ def edit_field(
     section: str = Form("General"),
     show_in_table: str = Form(""),
     is_required: str = Form(""),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
     options = [o.strip() for o in options_text.split(",") if o.strip()]
@@ -85,23 +83,22 @@ def edit_field(
         section=section,
         show_in_table=bool(show_in_table),
         is_required=bool(is_required),
-        editor_label=get_editor_label(request, editor_label),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url="/fields", status_code=303)
 
 
-@router.post("/fields/{field_id}/toggle-archive")
+@router.post("/fields/{field_id}/toggle-archive", dependencies=[Depends(require_standard_user)])
 def archive_field(
     field_id: int,
     request: Request,
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
-    toggle_archive_field(conn, field_id, get_editor_label(request, editor_label))
+    toggle_archive_field(conn, field_id, get_editor_label(request))
     return RedirectResponse(url="/fields", status_code=303)
 
 
-@router.post("/fields/{field_id}/move")
+@router.post("/fields/{field_id}/move", dependencies=[Depends(require_standard_user)])
 def move_field(
     field_id: int,
     direction: str = Form(...),

@@ -3,9 +3,11 @@
 {% block content %}
 <div class="page-header">
   <h1>Modality Inventory <span class="badge">{{ modalities|length }}</span></h1>
+  {% if not is_admin %}
   <div class="flex">
     <a href="/modalities/new" class="btn btn-primary">+ Add Modality</a>
   </div>
+  {% endif %}
 </div>
 
 <div class="card">
@@ -85,7 +87,9 @@
         {% for f in field_defs %}
           <th scope="col" data-col-cell="{{ f.key }}">{{ f.label }}</th>
         {% endfor %}
+        {% if not is_admin %}
         <th scope="col">Actions</th>
+        {% endif %}
       </tr>
     </thead>
     <tbody>
@@ -126,14 +130,16 @@
             {% endif %}
           </td>
         {% endfor %}
+        {% if not is_admin %}
         <td>
           <a href="/modalities/{{ m.id }}/edit" class="btn btn-sm">Edit</a>
         </td>
+        {% endif %}
       </tr>
       {% else %}
       <tr>
-        <td colspan="{{ 8 + field_defs|length }}" class="muted" style="text-align:center; padding:1.5rem;">
-          No modalities found. <a href="/modalities/new">Add your first modality</a> or <a href="/import">import a .docx</a>.
+        <td colspan="{{ (8 if not is_admin else 7) + field_defs|length }}" class="muted" style="text-align:center; padding:1.5rem;">
+          No modalities found.{% if not is_admin %} <a href="/modalities/new">Add your first modality</a> or <a href="/import">import a .docx</a>.{% endif %}
         </td>
       </tr>
       {% endfor %}

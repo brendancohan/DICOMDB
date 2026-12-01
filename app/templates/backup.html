@@ -26,7 +26,8 @@
   </div>
 
   <div class="card">
-    <h2 style="margin-top:0; font-size:1.05rem;">Change Shared Password</h2>
+    <h2 style="margin-top:0; font-size:1.05rem;">Change Your Password</h2>
+    <p class="small muted">Signed in as <strong>{{ username }}</strong>.</p>
     <form method="post" action="/backup/password" class="form-grid" style="align-items:end;">
       <div class="field">
         <label for="current_password">Current Password</label>
@@ -44,6 +45,126 @@
         <button type="submit" class="btn btn-primary">Update Password</button>
       </div>
     </form>
+  </div>
+</div>
+
+{% if is_admin %}
+<div class="card" id="users">
+  <h2 style="margin-top:0; font-size:1.05rem;">User Accounts (Admin Only)</h2>
+  <p class="small muted">
+    Create and manage local user accounts. Every user's username is automatically recorded in the Audit Log.
+  </p>
+  <form method="post" action="/backup/users" class="form-grid" style="align-items:end; margin-bottom:1rem;">
+    <div class="field">
+      <label for="new_username">Username *</label>
+      <input id="new_username" name="username" type="text" maxlength="32" required placeholder="e.g. jdoe">
+    </div>
+    <div class="field">
+      <label for="new_user_password">Password *</label>
+      <input id="new_user_password" name="password" type="password" required>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">+ Create User</button>
+    </div>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Username</th>
+          <th>Status</th>
+          <th>Reset Password</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td>
+            <strong>{{ u.username }}</strong>
+            {% if u.is_admin %}<span class="badge badge-info">Admin</span>{% endif %}
+          </td>
+          <td>
+            {% if u.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge">Disabled</span>{% endif %}
+          </td>
+          <td>
+            <form method="post" action="/backup/users/{{ u.id }}/password" class="flex" style="margin:0;">
+              <input type="password" name="new_password" required placeholder="New password">
+              <button type="submit" class="btn btn-sm">Reset</button>
+            </form>
+          </td>
+          <td class="flex">
+            {% if not u.is_admin %}
+              <form method="post" action="/backup/users/{{ u.id }}/toggle-active" style="margin:0;">
+                <button type="submit" class="btn btn-sm">{{ 'Disable' if u.is_active else 'Enable' }}</button>
+              </form>
+              <form method="post" action="/backup/users/{{ u.id }}/delete" style="margin:0;"
+                onsubmit="return confirm('Delete user {{ u.username }}?');">
+                <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+              </form>
+            {% else %}
+              <span class="small muted">Sole Administrator</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card" id="modality-types">
+  <h2 style="margin-top:0; font-size:1.05rem;">Modality Types</h2>
+  <p class="small muted">
+    Manage the options shown in the Modality Type dropdown. Renaming a type automatically updates all modalities using it.
+  </p>
+  <form method="post" action="/backup/modality-types" class="flex" style="margin-bottom:1rem;">
+    <input type="text" name="name" maxlength="32" required placeholder="e.g. DEXA, PET-CT, OT">
+    <button type="submit" class="btn btn-primary">+ Add Type</button>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Order</th>
+          <th>Type Name</th>
+          <th>In Use</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for mt in modality_type_records %}
+        <tr>
+          <td class="flex">
+            <form method="post" action="/backup/modality-types/{{ mt.id }}/move" style="margin:0;">
+              <input type="hidden" name="direction" value="up">
+              <button type="submit" class="btn btn-sm">&uarr;</button>
+            </form>
+            <form method="post" action="/backup/modality-types/{{ mt.id }}/move" style="margin:0;">
+              <input type="hidden" name="direction" value="down">
+              <button type="submit" class="btn btn-sm">&darr;</button>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="/backup/modality-types/{{ mt.id }}/update" class="flex" style="margin:0;">
+              <input type="text" name="name" value="{{ mt.name }}" maxlength="32" required>
+              <button type="submit" class="btn btn-sm">Save</button>
+            </form>
+          </td>
+          <td><span class="badge">{{ mt.modality_count }}</span></td>
+          <td>
+            <form method="post" action="/backup/modality-types/{{ mt.id }}/delete" style="margin:0;">
+              <button type="submit" class="btn btn-sm btn-danger"
+                {% if mt.modality_count > 0 or modality_type_records|length <= 1 %}disabled title="Cannot delete while in use or if last remaining type"{% endif %}>
+                Delete
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 

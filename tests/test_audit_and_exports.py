@@ -17,7 +17,8 @@ def test_audit_log_and_exports(authed_client: TestClient) -> None:
     audit = authed_client.get("/audit")
     assert audit.status_code == 200
     assert "Export CT" in audit.text
-    assert "MK" in audit.text
+    assert "testuser" in audit.text
+    assert "MK" not in audit.text
 
     csv_resp = authed_client.get("/export/csv")
     assert csv_resp.status_code == 200

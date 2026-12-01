@@ -7,6 +7,7 @@ from app.auth import ensure_default_password
 from app.config import Settings
 from app.database import get_connection, init_db
 from app.main import app
+from app.models import create_user
 
 
 @pytest.fixture()
@@ -38,10 +39,29 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 @pytest.fixture()
-def authed_client(client: TestClient) -> TestClient:
+def admin_client(client: TestClient) -> TestClient:
     resp = client.post(
         "/login",
         data={"username": "pacsadmin", "password": "changeme"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    return client
+
+
+@pytest.fixture()
+def authed_client(client: TestClient) -> TestClient:
+    import app.config as app_config
+
+    conn = get_connection(app_config.settings.db_path)
+    try:
+        create_user(conn, "testuser", "testpass", "pacsadmin")
+    finally:
+        conn.close()
+
+    resp = client.post(
+        "/login",
+        data={"username": "testuser", "password": "testpass"},
         follow_redirects=False,
     )
     assert resp.status_code == 303

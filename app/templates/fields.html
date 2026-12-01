@@ -8,6 +8,7 @@
   </a>
 </div>
 
+{% if not is_admin %}
 <div class="card">
   <h2 style="margin-top:0; font-size:1.05rem;">Add New Field</h2>
   <form method="post" action="/fields" class="form-grid" style="align-items:end;">
@@ -40,24 +41,26 @@
     </div>
   </form>
 </div>
+{% endif %}
 
 <div class="card table-wrap">
   <table>
     <thead>
       <tr>
-        <th>Order</th>
+        {% if not is_admin %}<th>Order</th>{% endif %}
         <th>Label</th>
         <th>Key</th>
         <th>Type</th>
         <th>Section</th>
         <th>Table</th>
         <th>Status</th>
-        <th>Actions</th>
+        {% if not is_admin %}<th>Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for f in fields %}
       <tr>
+        {% if not is_admin %}
         <td class="flex">
           <form method="post" action="/fields/{{ f.id }}/move" style="margin:0;">
             <input type="hidden" name="direction" value="up">
@@ -68,6 +71,7 @@
             <button type="submit" class="btn btn-sm">&darr;</button>
           </form>
         </td>
+        {% endif %}
         <td><strong>{{ f.label }}</strong></td>
         <td class="mono small">{{ f.key }}</td>
         <td><span class="badge">{{ f.field_type }}</span></td>
@@ -76,14 +80,16 @@
         <td>
           {% if f.archived %}<span class="badge">Archived</span>{% else %}<span class="badge badge-ok">Active</span>{% endif %}
         </td>
+        {% if not is_admin %}
         <td>
           <form method="post" action="/fields/{{ f.id }}/toggle-archive" style="margin:0;">
             <button type="submit" class="btn btn-sm">{{ 'Restore' if f.archived else 'Archive' }}</button>
           </form>
         </td>
+        {% endif %}
       </tr>
       {% else %}
-      <tr><td colspan="8" class="muted">No custom fields defined yet.</td></tr>
+      <tr><td colspan="{{ 8 if not is_admin else 6 }}" class="muted">No custom fields defined yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>
