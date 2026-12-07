@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Excel (.xlsx) Bulk Import - DicomDB{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Excel (.xlsx) Bulk Import</h1>
+  <div class="flex">
+    <a href="/import" class="btn btn-sm">Word (.docx) Import</a>
+    <a href="/import/xlsx" class="btn btn-primary btn-sm">Excel (.xlsx) Bulk Import</a>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+{% if step == "upload" %}
+  <div class="card">
+    <p class="small muted" style="margin-top:0;">
+      Upload an <code>.xlsx</code> workbook (e.g. exported from SharePoint or DicomDB). You will be able to choose the sheet, map columns to DicomDB fields, and preview all changes before saving.
+    </p>
+    <form method="post" action="/import/xlsx/upload" enctype="multipart/form-data" class="flex">
+      <input type="file" name="file" accept=".xlsx" required>
+      <button type="submit" class="btn btn-primary">Upload &amp; Inspect</button>
+    </form>
+  </div>
+
+{% elif step == "map" %}
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Step 1: Sheet &amp; Column Mapping — {{ filename }}</h2>
+    <form method="post" action="/import/xlsx/preview">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="filename" value="{{ filename }}">
+
+      <div class="form-grid" style="margin-bottom:1rem;">
+        <div class="field">
+          <label for="sheet_name">Worksheet ({{ info.total_rows }} data rows)</label>
+          <select id="sheet_name" name="sheet_name">
+            {% for s in info.sheet_names %}
+              <option value="{{ s }}" {% if s == info.selected_sheet %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="header_row">Header Row Number</label>
+          <input id="header_row" type="number" name="header_row" min="1" value="{{ info.header_row }}">
+        </div>
+        <div class="field">
+          <label for="match_mode">Existing Device Handling</label>
+          <select id="match_mode" name="match_mode">
+            <option value="update_by_name" {% if match_mode == 'update_by_name' %}selected{% endif %}>Update existing by Device Name</option>
+            <option value="skip_existing" {% if match_mode == 'skip_existing' %}selected{% endif %}>Skip existing Device Names</option>
+            <option value="create_only" {% if match_mode == 'create_only' %}selected{% endif %}>Always create new</option>
+          </select>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <button type="submit" name="reload_sheet" value="1" class="btn btn-sm">Reload Sheet / Header Row</button>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-bottom:1rem;">
+        <table>
+          <thead>
+            <tr>
+              <th>Spreadsheet Column</th>
+              <th>Sample Value</th>
+              <th>Map to DicomDB Field</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for h in info.headers %}
+              <tr>
+                <td><strong>{{ h.name }}</strong></td>
+                <td class="small muted mono">{{ h.sample or '—' }}</td>
+                <td>
+                  <select name="col_{{ h.index }}">
+                    <option value="">-- Ignore --</option>
+                    {% for opt_val, opt_label in target_options %}
+                      <option value="{{ opt_val }}" {% if mapping.get(h.index) == opt_val %}selected{% endif %}>{{ opt_label }}</option>
+                    {% endfor %}
+                  </select>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex">
+        <button type="submit" class="btn btn-primary">Preview Import</button>
+        <a href="/import/xlsx" class="btn">Start Over</a>
+      </div>
+    </form>
+  </div>
+
+{% elif step == "preview" %}
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Step 2: Dry-Run Preview — {{ filename }} ({{ sheet_name }})</h2>
+    <div class="flex" style="margin-bottom:0.85rem;">
+      <span class="badge badge-ok">Create: {{ preview.create_count }}</span>
+      <span class="badge badge-info">Update: {{ preview.update_count }}</span>
+      <span class="badge">Skip: {{ preview.skip_count }}</span>
+      {% if preview.error_count > 0 %}
+        <span class="badge badge-danger">Errors: {{ preview.error_count }}</span>
+      {% endif %}
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:1rem;">
+      <table>
+        <thead>
+          <tr>
+            <th>Row</th>
+            <th>Action</th>
+            <th>Device Name</th>
+            <th>Type</th>
+            <th>Primary IP</th>
+            <th>AE Titles</th>
+            <th>Notes / Warnings</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in preview.rows %}
+            <tr>
+              <td class="small mono">{{ r.row_num }}</td>
+              <td>
+                {% if r.action == 'create' %}
+                  <span class="badge badge-ok">Create</span>
+                {% elif r.action == 'update' %}
+                  <span class="badge badge-info">Update</span>
+                {% elif r.action == 'skip' %}
+                  <span class="badge">Skip</span>
+                {% else %}
+                  <span class="badge badge-danger">Error</span>
+                {% endif %}
+              </td>
+              <td><strong>{{ r.device_name or '—' }}</strong></td>
+              <td class="small">{{ r.data.modality_type if r.data else '—' }}</td>
+              <td class="small mono">{{ r.data.ip_address if r.data else '—' }}</td>
+              <td class="small mono">
+                {% if r.ae_titles %}
+                  {{ r.ae_titles | map(attribute='ae_title') | join(', ') }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td class="small">
+                {% if r.error %}
+                  <span style="color:var(--danger);">{{ r.error }}</span>
+                {% elif r.warnings %}
+                  <span style="color:var(--warn);">{{ r.warnings | join('; ') }}</span>
+                {% else %}
+                  <span class="muted">OK</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post" action="/import/xlsx/commit" class="flex">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="filename" value="{{ filename }}">
+      <input type="hidden" name="sheet_name" value="{{ sheet_name }}">
+      <input type="hidden" name="header_row" value="{{ header_row }}">
+      <input type="hidden" name="match_mode" value="{{ match_mode }}">
+      {% for idx, target in col_mapping.items() %}
+        <input type="hidden" name="col_{{ idx }}" value="{{ target }}">
+      {% endfor %}
+      {% if preview.create_count + preview.update_count > 0 %}
+        <button type="submit" class="btn btn-primary">Commit Import ({{ preview.create_count + preview.update_count }} devices)</button>
+      {% endif %}
+      <a href="/import/xlsx" class="btn">Cancel</a>
+    </form>
+  </div>
+
+{% elif step == "done" %}
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Import Complete — {{ filename }}</h2>
+    <div class="flex" style="margin-bottom:1rem;">
+      <span class="badge badge-ok">Created: {{ counts.created }}</span>
+      <span class="badge badge-info">Updated: {{ counts.updated }}</span>
+      <span class="badge">Skipped: {{ counts.skipped }}</span>
+      {% if counts.errors > 0 %}
+        <span class="badge badge-danger">Errors: {{ counts.errors }}</span>
+      {% endif %}
+    </div>
+    <div class="flex">
+      <a href="/" class="btn btn-primary">View Inventory</a>
+      <a href="/import/xlsx" class="btn">Import Another Workbook</a>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

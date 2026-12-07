@@ -31,6 +31,19 @@ class Settings:
     username: str = os.getenv("DICOMDB_USERNAME", "pacsadmin")
     default_password: str = os.getenv("DICOMDB_DEFAULT_PASSWORD", "changeme")
     calling_aet: str = os.getenv("DICOMDB_CALLING_AET", "DICOMDB")
+    cookie_secure: bool = os.getenv("DICOMDB_COOKIE_SECURE", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    proxy_headers: bool = os.getenv("DICOMDB_PROXY_HEADERS", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    forwarded_allow_ips: str = os.getenv("DICOMDB_FORWARDED_ALLOW_IPS", "127.0.0.1")
 
 
 settings = Settings()

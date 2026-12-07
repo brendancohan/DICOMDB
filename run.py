@@ -9,4 +9,6 @@ if __name__ == "__main__":
         host=settings.host,
         port=settings.port,
         reload=False,
+        proxy_headers=settings.proxy_headers,
+        forwarded_allow_ips=settings.forwarded_allow_ips,
     )

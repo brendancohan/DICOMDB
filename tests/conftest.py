@@ -28,6 +28,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("app.main.settings", test_settings)
     monkeypatch.setattr("app.routes.modality_routes.settings", test_settings)
     monkeypatch.setattr("app.routes.backup_routes.settings", test_settings)
+    monkeypatch.setattr("app.routes.auth_routes.settings", test_settings)
+    monkeypatch.setattr("app.routes.import_routes.settings", test_settings)
 
     init_db(db_file)
     conn = get_connection(db_file)

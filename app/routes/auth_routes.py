@@ -10,6 +10,7 @@ from app.auth import (
     create_session_token,
     get_active_user,
 )
+from app.config import settings
 from app.deps import get_db, templates
 
 router = APIRouter()
@@ -47,6 +48,7 @@ def login_submit(
         value=token,
         httponly=True,
         samesite="lax",
+        secure=settings.cookie_secure,
         max_age=SESSION_MAX_AGE,
     )
     return resp
