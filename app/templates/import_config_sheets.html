@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Config Sheets / .zip Batch Import - DicomDB{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Config Sheets / .zip Batch Import</h1>
+  <div class="flex">
+    <a href="/import" class="btn btn-sm">Word (.docx) Import</a>
+    <a href="/import/xlsx" class="btn btn-sm">Excel (.xlsx) Table</a>
+    <a href="/import/config-sheets" class="btn btn-primary btn-sm">Config Sheets / .zip</a>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+{% if step == "upload" %}
+  <div class="card">
+    <p class="small muted" style="margin-top:0;">
+      Upload one or more per-device Excel config sheets (<code>.xlsx</code>) or a SharePoint/OneDrive <code>.zip</code> archive. Supports both <strong>AIS Vertical Config Sheets</strong> and <strong>EXA Grid Config Templates</strong>, automatically linking PACS/Worklist destinations and routes.
+    </p>
+    <form method="post" action="/import/config-sheets/preview" enctype="multipart/form-data">
+      <div class="form-grid" style="margin-bottom:1rem;">
+        <div class="field">
+          <label for="files">Config Sheet(s) or .zip Archive</label>
+          <input id="files" type="file" name="files" accept=".xlsx,.zip" multiple required>
+        </div>
+        <div class="field">
+          <label for="match_mode">Existing Device Handling</label>
+          <select id="match_mode" name="match_mode">
+            <option value="update_by_name" selected>Update existing by Device Name</option>
+            <option value="skip_existing">Skip existing Device Names</option>
+            <option value="create_only">Always create new</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="skip_templates">Blank / Template Sheets</label>
+          <select id="skip_templates" name="skip_templates">
+            <option value="1" selected>Skip templates &amp; blank sheets</option>
+            <option value="0">Include templates</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="auto_create_fields">Network / Hardware Fields</label>
+          <select id="auto_create_fields" name="auto_create_fields">
+            <option value="1" selected>Auto-create missing custom fields (Subnet, Gateway, etc.)</option>
+            <option value="0">Append to Notes instead</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">Inspect &amp; Preview Batch</button>
+    </form>
+  </div>
+
+{% elif step == "preview" %}
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Dry-Run Preview — {{ source_name }}</h2>
+    <div class="flex" style="margin-bottom:0.85rem;">
+      <span class="badge badge-ok">Create: {{ preview.create_count }}</span>
+      <span class="badge badge-info">Update: {{ preview.update_count }}</span>
+      <span class="badge">Skip: {{ preview.skip_count }}</span>
+      {% if preview.new_destinations_count > 0 %}
+        <span class="badge badge-info">New Destinations: {{ preview.new_destinations_count }}</span>
+      {% endif %}
+      {% if preview.error_count > 0 %}
+        <span class="badge badge-danger">Errors: {{ preview.error_count }}</span>
+      {% endif %}
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:1rem;">
+      <table>
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Device Name</th>
+            <th>Layout</th>
+            <th>Type</th>
+            <th>AE Title</th>
+            <th>IP Address</th>
+            <th>Destinations</th>
+            <th>Notes / Warnings</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in preview['items'] %}
+            <tr>
+              <td>
+                {% if item.action == 'create' %}
+                  <span class="badge badge-ok">Create</span>
+                {% elif item.action == 'update' %}
+                  <span class="badge badge-info">Update</span>
+                {% elif item.action == 'skip' %}
+                  <span class="badge">Skip</span>
+                {% else %}
+                  <span class="badge badge-danger">Error</span>
+                {% endif %}
+              </td>
+              <td>
+                <strong>{{ item.device_name or '—' }}</strong>
+                <div class="small muted">{{ item.source_path }}</div>
+              </td>
+              <td class="small">{{ item.layout | upper }}</td>
+              <td class="small">{{ item.modality_type or '—' }}</td>
+              <td class="small mono">{{ item.ae_title or '—' }}</td>
+              <td class="small mono">{{ item.ip_address or '—' }}</td>
+              <td class="small">{{ item.destinations | length if item.destinations else 0 }}</td>
+              <td class="small">
+                {% if item.error %}
+                  <span style="color:var(--danger);">{{ item.error }}</span>
+                {% elif item.skip_reason %}
+                  <span class="muted">{{ item.skip_reason }}</span>
+                {% elif item.warnings %}
+                  <span style="color:var(--warn);">{{ item.warnings | join('; ') }}</span>
+                {% else %}
+                  <span class="muted">OK</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post" action="/import/config-sheets/commit" class="flex">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="source_name" value="{{ source_name }}">
+      <input type="hidden" name="match_mode" value="{{ match_mode }}">
+      <input type="hidden" name="skip_templates" value="{{ '1' if skip_templates else '0' }}">
+      <input type="hidden" name="auto_create_fields" value="{{ '1' if auto_create_fields else '0' }}">
+      {% if preview.create_count + preview.update_count > 0 %}
+        <button type="submit" class="btn btn-primary">Commit Batch ({{ preview.create_count + preview.update_count }} devices)</button>
+      {% endif %}
+      <a href="/import/config-sheets" class="btn">Cancel</a>
+    </form>
+  </div>
+
+{% elif step == "done" %}
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Batch Import Complete — {{ source_name }}</h2>
+    <div class="flex" style="margin-bottom:1rem;">
+      <span class="badge badge-ok">Created: {{ counts.created }}</span>
+      <span class="badge badge-info">Updated: {{ counts.updated }}</span>
+      <span class="badge">Skipped: {{ counts.skipped }}</span>
+      <span class="badge badge-info">Destinations Created: {{ counts.destinations_created }}</span>
+      {% if counts.errors > 0 %}
+        <span class="badge badge-danger">Errors: {{ counts.errors }}</span>
+      {% endif %}
+    </div>
+    <div class="flex">
+      <a href="/" class="btn btn-primary">View Inventory</a>
+      <a href="/destinations" class="btn">View Destinations</a>
+      <a href="/import/config-sheets" class="btn">Import Another Batch</a>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

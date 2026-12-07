@@ -192,6 +192,8 @@ To bulk-import or update modalities from a SharePoint or Excel `.xlsx` workbook 
    - **Multi-AE cells:** Separate multiple AE Titles with `;`, `,`, or newlines. DicomDB's export format (`AET (Role) [IP:Port]`) is also parsed automatically for clean export/import roundtrips.
 3. **Dry-Run Preview & Commit:** Review the **Create / Update / Skip / Error** summary and any DICOM AE validation warnings before committing. Updating existing devices preserves their configured routes and any unmapped custom fields, and records full entries in the **Audit Log**.
 
+For **one-device-per-file** SharePoint config spreadsheets (AIS vertical config sheets or EXA grid templates), use **Import -> Config Sheets / .zip** (`/import/config-sheets`) to upload individual `.xlsx` files or a `.zip` archive in bulk. It auto-skips blank templates, creates/links PACS and Worklist destinations and routes, and optionally creates `Subnet`/`Gateway` custom fields.
+
 ---
 
 ## Troubleshooting

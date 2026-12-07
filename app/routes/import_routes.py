@@ -1,7 +1,9 @@
+import io
 import re
 import sqlite3
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -9,6 +11,11 @@ from fastapi.responses import HTMLResponse
 
 from app.auth import get_editor_label
 from app.config import settings
+from app.config_sheet_importer import (
+    commit_config_sheet_batch,
+    extract_xlsx_files_from_uploads,
+    preview_config_sheet_batch,
+)
 from app.deps import base_context, get_db, require_standard_user, templates
 from app.docx_importer import extract_docx_data
 from app.models import (
@@ -406,6 +413,154 @@ async def import_xlsx_commit(
             step="done",
             error="",
             filename=filename,
+            counts=counts,
+        ),
+    )
+
+
+def _save_staged_batch(files: list[tuple[str, bytes]]) -> str:
+    staging = _staging_dir()
+    cutoff = time.time() - _STAGING_TTL_SECONDS
+    for old_file in staging.glob("*.zip"):
+        if old_file.stat().st_mtime < cutoff:
+            old_file.unlink(missing_ok=True)
+    token = uuid.uuid4().hex
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path, data in files:
+            zf.writestr(path, data)
+    (staging / f"{token}.zip").write_bytes(buf.getvalue())
+    return token
+
+
+def _load_staged_batch(token: str) -> list[tuple[str, bytes]]:
+    if not _TOKEN_RE.match(token):
+        raise ValueError("Invalid import session token.")
+    path = _staging_dir() / f"{token}.zip"
+    if not path.is_file():
+        raise ValueError("Import session expired or not found. Please re-upload your files.")
+    with zipfile.ZipFile(io.BytesIO(path.read_bytes())) as zf:
+        return [(name, zf.read(name)) for name in zf.namelist()]
+
+
+def _delete_staged_batch(token: str) -> None:
+    if _TOKEN_RE.match(token):
+        (_staging_dir() / f"{token}.zip").unlink(missing_ok=True)
+
+
+@router.get("/import/config-sheets", response_class=HTMLResponse)
+def import_config_sheets_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "import_config_sheets.html",
+        base_context(request, conn, active_nav="import", step="upload", error=""),
+    )
+
+
+@router.post("/import/config-sheets/preview", response_class=HTMLResponse)
+async def import_config_sheets_preview(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    match_mode: str = Form("update_by_name"),
+    skip_templates: str = Form("1"),
+    auto_create_fields: str = Form("1"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    uploads: list[tuple[str, bytes]] = []
+    for f in files:
+        if f.filename:
+            uploads.append((f.filename, await f.read()))
+
+    try:
+        extracted = extract_xlsx_files_from_uploads(uploads)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "import_config_sheets.html",
+            base_context(request, conn, active_nav="import", step="upload", error=str(exc)),
+            status_code=400,
+        )
+
+    token = _save_staged_batch(extracted)
+    source_name = uploads[0][0] if len(uploads) == 1 else f"{len(uploads)} uploaded files"
+    preview = preview_config_sheet_batch(
+        conn,
+        extracted,
+        match_mode=match_mode,
+        skip_templates=(skip_templates == "1"),
+        modality_types=list_modality_types(conn),
+        field_defs=list_field_definitions(conn),
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "import_config_sheets.html",
+        base_context(
+            request,
+            conn,
+            active_nav="import",
+            step="preview",
+            error="",
+            token=token,
+            source_name=source_name,
+            match_mode=match_mode,
+            skip_templates=(skip_templates == "1"),
+            auto_create_fields=(auto_create_fields == "1"),
+            preview=preview,
+        ),
+    )
+
+
+@router.post("/import/config-sheets/commit", response_class=HTMLResponse)
+def import_config_sheets_commit(
+    request: Request,
+    token: str = Form(...),
+    source_name: str = Form("config_sheets"),
+    match_mode: str = Form("update_by_name"),
+    skip_templates: str = Form("1"),
+    auto_create_fields: str = Form("1"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        extracted = _load_staged_batch(token)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "import_config_sheets.html",
+            base_context(request, conn, active_nav="import", step="upload", error=str(exc)),
+            status_code=400,
+        )
+
+    preview = preview_config_sheet_batch(
+        conn,
+        extracted,
+        match_mode=match_mode,
+        skip_templates=(skip_templates == "1"),
+        modality_types=list_modality_types(conn),
+        field_defs=list_field_definitions(conn),
+    )
+    counts = commit_config_sheet_batch(
+        conn,
+        preview,
+        editor_label=get_editor_label(request),
+        source_name=source_name,
+        auto_create_fields=(auto_create_fields == "1"),
+    )
+    _delete_staged_batch(token)
+
+    return templates.TemplateResponse(
+        request,
+        "import_config_sheets.html",
+        base_context(
+            request,
+            conn,
+            active_nav="import",
+            step="done",
+            error="",
+            source_name=source_name,
             counts=counts,
         ),
     )
