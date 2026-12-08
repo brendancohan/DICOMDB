@@ -2,7 +2,12 @@
 {% block title %}Audit Log - DicomDB{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Audit Log <span class="badge">{{ pagination.total }}</span></h1>
+  <h1>
+    Audit Log <span class="badge">{{ pagination.total }}</span>
+    {% if entity_id is not none %}
+      <span class="small muted" style="font-weight:400;">Filtered to ID #{{ entity_id }}</span>
+    {% endif %}
+  </h1>
 </div>
 
 <div class="card">
@@ -33,6 +38,9 @@
       </select>
     </div>
     <div class="flex">
+      {% if entity_id is not none %}
+        <input type="hidden" name="entity_id" value="{{ entity_id }}">
+      {% endif %}
       <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
       <button type="submit" class="btn btn-primary">Filter</button>
       <a href="/audit" class="btn">Reset</a>

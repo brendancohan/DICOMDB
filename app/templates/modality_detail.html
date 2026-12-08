@@ -154,7 +154,10 @@
 
 {% if recent_audit %}
 <div class="card">
-  <h2 style="margin-top:0; font-size:1.05rem;">Recent Changes</h2>
+  <div class="page-header" style="margin-bottom:0.5rem;">
+    <h2 style="margin:0; font-size:1.05rem;">Recent Changes</h2>
+    <a href="/audit?entity_type=modality&amp;entity_id={{ modality.id }}" class="btn btn-sm">View full history</a>
+  </div>
   <table>
     <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Changes</th></tr></thead>
     <tbody>

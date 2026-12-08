@@ -830,12 +830,16 @@ def _build_audit_filter_sql(
     entity_type: str = "",
     action: str = "",
     q: str = "",
+    entity_id: int | None = None,
 ) -> tuple[str, list[Any]]:
     wheres: list[str] = []
     params: list[Any] = []
     if entity_type:
         wheres.append("entity_type = ?")
         params.append(entity_type)
+    if entity_id is not None:
+        wheres.append("entity_id = ?")
+        params.append(entity_id)
     if action:
         wheres.append("action = ?")
         params.append(action)
@@ -855,11 +859,13 @@ def count_audit_logs(
     entity_type: str = "",
     action: str = "",
     q: str = "",
+    entity_id: int | None = None,
 ) -> int:
     from_where, params = _build_audit_filter_sql(
         entity_type=entity_type,
         action=action,
         q=q,
+        entity_id=entity_id,
     )
     row = conn.execute(f"SELECT COUNT(*) {from_where}", params).fetchone()  # noqa: S608
     return int(row[0]) if row else 0
@@ -872,11 +878,13 @@ def list_audit_logs(
     q: str = "",
     limit: int = 200,
     offset: int = 0,
+    entity_id: int | None = None,
 ) -> list[dict[str, Any]]:
     from_where, params = _build_audit_filter_sql(
         entity_type=entity_type,
         action=action,
         q=q,
+        entity_id=entity_id,
     )
     sql = f"SELECT * {from_where} ORDER BY id DESC LIMIT ? OFFSET ?"  # noqa: S608
     params.extend([limit, offset])

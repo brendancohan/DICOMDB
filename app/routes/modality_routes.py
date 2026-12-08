@@ -258,11 +258,9 @@ def modality_detail(
         if issues:
             ae_warnings[ae["id"]] = issues
 
-    recent_audit = [
-        log
-        for log in list_audit_logs(conn, entity_type="modality", limit=50)
-        if log["entity_id"] == modality_id
-    ][:10]
+    recent_audit = list_audit_logs(
+        conn, entity_type="modality", entity_id=modality_id, limit=10
+    )
 
     return templates.TemplateResponse(
         request,
