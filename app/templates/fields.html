@@ -12,6 +12,7 @@
 <div class="card">
   <h2 style="margin-top:0; font-size:1.05rem;">Add New Field</h2>
   <form method="post" action="/fields" class="form-grid" style="align-items:end;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="label">Field Label *</label>
       <input id="label" name="label" type="text" required placeholder="e.g. Software Version, VLAN">
@@ -63,10 +64,12 @@
         {% if not is_admin %}
         <td class="flex">
           <form method="post" action="/fields/{{ f.id }}/move" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="direction" value="up">
             <button type="submit" class="btn btn-sm">&uarr;</button>
           </form>
           <form method="post" action="/fields/{{ f.id }}/move" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="direction" value="down">
             <button type="submit" class="btn btn-sm">&darr;</button>
           </form>
@@ -83,6 +86,7 @@
         {% if not is_admin %}
         <td>
           <form method="post" action="/fields/{{ f.id }}/toggle-archive" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="btn btn-sm">{{ 'Restore' if f.archived else 'Archive' }}</button>
           </form>
         </td>

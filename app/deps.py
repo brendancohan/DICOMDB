@@ -1,11 +1,26 @@
+import hmac
+import math
 import sqlite3
+from collections.abc import Generator
 from pathlib import Path
-from typing import Generator
+from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
-from app.auth import get_active_user, get_current_user, is_admin_user
+from app.auth import (
+    CSRF_COOKIE_NAME,
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    get_active_user,
+    get_csrf_token,
+    get_current_user,
+    get_security_warnings,
+    is_admin_user,
+    verify_anon_csrf_token,
+    verify_csrf_token,
+)
 from app.config import settings
 from app.database import get_connection
 from app.dicom_utils import find_conflicts
@@ -53,6 +68,36 @@ def require_standard_user(user: str = Depends(require_user)) -> str:
     return user
 
 
+async def verify_csrf(request: Request) -> None:
+    """Validate CSRF token on state-changing requests."""
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return
+
+    candidate = request.headers.get(CSRF_HEADER_NAME.lower(), "")
+    if not candidate:
+        content_type = request.headers.get("content-type", "").lower()
+        if content_type.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
+            form = await request.form()
+            candidate = str(form.get("csrf_token") or "")
+
+    if request.url.path == "/login":
+        cookie_tok = request.cookies.get(CSRF_COOKIE_NAME, "")
+        if (
+            not cookie_tok
+            or not candidate
+            or not hmac.compare_digest(cookie_tok, candidate)
+            or not verify_anon_csrf_token(candidate)
+        ):
+            raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
+        return
+
+    session_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not session_token:
+        return
+    if not verify_csrf_token(session_token, candidate):
+        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
+
+
 def base_context(
     request: Request,
     conn: sqlite3.Connection,
@@ -61,11 +106,92 @@ def base_context(
 ) -> dict:
     conflicts = find_conflicts(conn)
     current_user = get_current_user(request) or settings.username
+    is_admin = is_admin_user(current_user)
     return {
         "request": request,
         "active_nav": active_nav,
         "conflict_count": conflicts["total_count"],
         "username": current_user,
-        "is_admin": is_admin_user(current_user),
+        "is_admin": is_admin,
+        "csrf_token": get_csrf_token(request),
+        "security_warnings": get_security_warnings(conn) if is_admin else [],
         **extra,
+    }
+
+
+PER_PAGE_OPTIONS = (25, 50, 100)
+
+
+def build_pagination(
+    total: int,
+    page_raw: str | int = 1,
+    per_page_raw: str | int = 25,
+    default_per_page: int = 25,
+    allowed_per_page: tuple[int, ...] = PER_PAGE_OPTIONS,
+    base_path: str = "/",
+    query_params: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    per_page = default_per_page
+    if isinstance(per_page_raw, int):
+        if per_page_raw in allowed_per_page:
+            per_page = per_page_raw
+    elif isinstance(per_page_raw, str) and per_page_raw.strip().isdigit():
+        parsed_pp = int(per_page_raw.strip())
+        if parsed_pp in allowed_per_page:
+            per_page = parsed_pp
+
+    total_pages = max(1, math.ceil(total / per_page)) if total > 0 else 1
+
+    page = 1
+    if isinstance(page_raw, int):
+        page = min(max(1, page_raw), total_pages)
+    elif isinstance(page_raw, str) and page_raw.strip().isdigit():
+        page = min(max(1, int(page_raw.strip())), total_pages)
+
+    offset = (page - 1) * per_page
+    start_item = offset + 1 if total > 0 else 0
+    end_item = min(offset + per_page, total)
+
+    if total_pages <= 7:
+        page_numbers: list[int | None] = list(range(1, total_pages + 1))
+    else:
+        window = {1, total_pages}
+        for p in range(max(1, page - 1), min(total_pages, page + 1) + 1):
+            window.add(p)
+        sorted_pages = sorted(window)
+        page_numbers = []
+        prev_p: int | None = None
+        for p in sorted_pages:
+            if prev_p is not None and p - prev_p > 1:
+                page_numbers.append(None)
+            page_numbers.append(p)
+            prev_p = p
+
+    clean_params: dict[str, str] = {}
+    if query_params:
+        for k, v in query_params.items():
+            if v is not None and str(v) != "":
+                clean_params[k] = str(v)
+
+    def url_for_page(target_page: int, target_per_page: int | None = None) -> str:
+        params = dict(clean_params)
+        params["page"] = str(max(1, target_page))
+        params["per_page"] = str(target_per_page if target_per_page is not None else per_page)
+        return f"{base_path}?{urlencode(params)}"
+
+    return {
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "per_page_options": list(allowed_per_page),
+        "total_pages": total_pages,
+        "offset": offset,
+        "start_item": start_item,
+        "end_item": end_item,
+        "has_prev": page > 1,
+        "has_next": page < total_pages,
+        "prev_page": max(1, page - 1),
+        "next_page": min(total_pages, page + 1),
+        "page_numbers": page_numbers,
+        "url_for_page": url_for_page,
     }

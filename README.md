@@ -4,13 +4,13 @@ Lightweight internal PACS modality inventory and configuration database built wi
 
 ## Features
 
-- **Modality Inventory**: Searchable/filterable table of all imaging modalities with custom column visibility toggles and one-click **Clone**.
+- **Modality Inventory**: Searchable, filterable, and paginated table of all imaging modalities with show/hide toggles for all columns (built-in and custom) and one-click **Clone**.
 - **Modular Multi-AE-Title Support**: Add unlimited AE Titles, roles (Store, MWL, MPPS, Print, etc.), IP overrides, and ports per device.
 - **Dynamic Custom Fields**: Add new fields (`text`, `number`, `dropdown`, `boolean`, `date`, `textarea`, `url`) from the UI without code changes or database migrations.
-- **Routing & Reverse Lookup**: Track PACS, VNA, Worklist, AI, and Print destinations and see every modality routed to a given server.
+- **Routing & Reverse Lookup**: Filterable, paginated list of PACS, VNA, Worklist, AI, and Print destinations with reverse-lookup showing every modality routed to a given server.
 - **DICOM Validation & Connectivity**: Duplicate AE Title / IP:Port conflict detection plus live **TCP** and **DICOM C-ECHO** (`pynetdicom`) test buttons with configurable **Calling AE Title** (global default + per-test override) and **Test All**.
 - **Assisted `.docx` & Bulk `.xlsx` Import**: Upload legacy Word documents to view extracted tables/text alongside a pre-filled Add Modality form, or upload Excel (`.xlsx`) spreadsheets with interactive column mapping, dry-run preview, and idempotent upsert.
-- **Audit Log, Backup & Exports**: Full change history with optional staff initials, Web UI **Admin / Backup** (download/restore `.db` + change shared password), plus **CSV**, **Excel (`.xlsx`)**, and printable **Downtime Binder** exports.
+- **Audit Log, Backup & Exports**: Full change history attributed automatically to signed-in local user accounts, Web UI **Admin / Backup** (download/restore `.db`, manage local user accounts & passwords, configure Calling AET & modality types), plus **CSV**, **Excel (`.xlsx`)**, and printable **Downtime Binder** exports.
 
 ---
 

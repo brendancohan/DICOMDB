@@ -3,7 +3,7 @@ import re
 import sqlite3
 import zipfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from openpyxl import load_workbook
 
@@ -73,7 +73,7 @@ def extract_xlsx_files_from_uploads(uploads: list[tuple[str, bytes]]) -> list[tu
     return extracted
 
 
-def _normalize_modality_type(raw_type: str, modality_types: list[str]) -> tuple[str, Optional[str]]:
+def _normalize_modality_type(raw_type: str, modality_types: list[str]) -> tuple[str, str | None]:
     cleaned = raw_type.strip()
     if not cleaned:
         return "OTHER", None
@@ -146,9 +146,9 @@ def _parse_ais_sheet(
     raw_modality_type = ""
     ae_title = ""
     ip_address = ""
-    port: Optional[int] = None
+    port: int | None = None
     destinations: list[dict[str, Any]] = []
-    current_dest: Optional[dict[str, Any]] = None
+    current_dest: dict[str, Any] | None = None
 
     def _flush_dest() -> None:
         nonlocal current_dest
@@ -264,7 +264,7 @@ def _parse_exa_sheet(
     model = ""
     ip_address = ""
     ae_title = ""
-    port: Optional[int] = None
+    port: int | None = None
     extras: dict[str, str] = {}
 
     stop_labels = {
@@ -341,7 +341,7 @@ def _parse_exa_sheet(
                 if not dest_ae:
                     continue
                 dest_ip = ""
-                dest_port: Optional[int] = None
+                dest_port: int | None = None
                 if r_idx + 1 < len(rows):
                     dest_ip = _find_value_right(rows[r_idx + 1], c_idx, {"ae title", "ip address", "port"})
                 if r_idx + 2 < len(rows):
@@ -458,7 +458,7 @@ def preview_config_sheet_batch(
         )
         for d in list_destinations(conn)
     }
-    new_dest_keys: set[tuple[str, str, Optional[int]]] = set()
+    new_dest_keys: set[tuple[str, str, int | None]] = set()
 
     items: list[dict[str, Any]] = []
     create_count = 0
@@ -543,7 +543,7 @@ def preview_config_sheet_batch(
 def _resolve_or_create_destination(
     conn: sqlite3.Connection,
     dest: dict[str, Any],
-    dest_cache: dict[tuple[str, str, Optional[int]], int],
+    dest_cache: dict[tuple[str, str, int | None], int],
     used_names: set[str],
     editor_label: str,
 ) -> tuple[int, bool]:
@@ -607,7 +607,7 @@ def commit_config_sheet_batch(
     valid_custom_keys = {fd["key"] for fd in field_defs}
 
     all_dests = list_destinations(conn)
-    dest_cache: dict[tuple[str, str, Optional[int]], int] = {
+    dest_cache: dict[tuple[str, str, int | None], int] = {
         (
             (d.get("ae_title") or "").strip().lower(),
             (d.get("ip_address") or "").strip().lower(),

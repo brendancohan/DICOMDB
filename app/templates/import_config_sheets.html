@@ -20,6 +20,7 @@
       Upload one or more per-device Excel config sheets (<code>.xlsx</code>) or a SharePoint/OneDrive <code>.zip</code> archive. Supports both <strong>AIS Vertical Config Sheets</strong> and <strong>EXA Grid Config Templates</strong>, automatically linking PACS/Worklist destinations and routes.
     </p>
     <form method="post" action="/import/config-sheets/preview" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="form-grid" style="margin-bottom:1rem;">
         <div class="field">
           <label for="files">Config Sheet(s) or .zip Archive</label>
@@ -122,6 +123,7 @@
     </div>
 
     <form method="post" action="/import/config-sheets/commit" class="flex">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="token" value="{{ token }}">
       <input type="hidden" name="source_name" value="{{ source_name }}">
       <input type="hidden" name="match_mode" value="{{ match_mode }}">

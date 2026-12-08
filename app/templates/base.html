@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}DicomDB{% endblock %}</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
@@ -31,12 +32,23 @@
       <a href="/export/xlsx" class="nav-link">Excel</a>
       <a href="/export/downtime" class="nav-link" target="_blank">Downtime Binder</a>
       <form method="post" action="/logout" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-sm">Logout</button>
       </form>
     </div>
   </header>
 
   <main class="container">
+    {% if is_admin and security_warnings %}
+      <div class="alert alert-warn">
+        <strong>Security Warning:</strong>
+        <ul style="margin:0.35rem 0 0 1.25rem; padding:0;">
+          {% for w in security_warnings %}
+            <li>{{ w }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
     {% if is_admin and active_nav in ('inventory', 'destinations', 'fields') %}
       <div class="alert" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af;">
         Signed in as <strong>{{ username }}</strong> (read-only view). Sign in with a named user account to add or edit inventory documentation.

@@ -106,6 +106,8 @@ def export_xlsx(
 
     # Sheet 1: Modalities
     ws_mod = wb.active
+    if ws_mod is None:
+        raise RuntimeError("Workbook has no active worksheet")
     ws_mod.title = "Modalities"
     custom_headers = [f["label"] for f in field_defs]
     ws_mod.append(

@@ -20,6 +20,7 @@
       (can also be overridden per-test on any device page).
     </p>
     <form method="post" action="/backup/settings" class="flex">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="text" name="calling_aet" value="{{ default_calling_aet }}" maxlength="16" required class="mono">
       <button type="submit" class="btn btn-primary">Save Calling AET</button>
     </form>
@@ -29,6 +30,7 @@
     <h2 style="margin-top:0; font-size:1.05rem;">Change Your Password</h2>
     <p class="small muted">Signed in as <strong>{{ username }}</strong>.</p>
     <form method="post" action="/backup/password" class="form-grid" style="align-items:end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="field">
         <label for="current_password">Current Password</label>
         <input id="current_password" name="current_password" type="password" required>
@@ -55,6 +57,7 @@
     Create and manage local user accounts. Every user's username is automatically recorded in the Audit Log.
   </p>
   <form method="post" action="/backup/users" class="form-grid" style="align-items:end; margin-bottom:1rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="new_username">Username *</label>
       <input id="new_username" name="username" type="text" maxlength="32" required placeholder="e.g. jdoe">
@@ -89,6 +92,7 @@
           </td>
           <td>
             <form method="post" action="/backup/users/{{ u.id }}/password" class="flex" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="password" name="new_password" required placeholder="New password">
               <button type="submit" class="btn btn-sm">Reset</button>
             </form>
@@ -96,10 +100,12 @@
           <td class="flex">
             {% if not u.is_admin %}
               <form method="post" action="/backup/users/{{ u.id }}/toggle-active" style="margin:0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn btn-sm">{{ 'Disable' if u.is_active else 'Enable' }}</button>
               </form>
               <form method="post" action="/backup/users/{{ u.id }}/delete" style="margin:0;"
                 onsubmit="return confirm('Delete user {{ u.username }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn btn-sm btn-danger">Delete</button>
               </form>
             {% else %}
@@ -120,6 +126,7 @@
     Manage the options shown in the Modality Type dropdown. Renaming a type automatically updates all modalities using it.
   </p>
   <form method="post" action="/backup/modality-types" class="flex" style="margin-bottom:1rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="text" name="name" maxlength="32" required placeholder="e.g. DEXA, PET-CT, OT">
     <button type="submit" class="btn btn-primary">+ Add Type</button>
   </form>
@@ -138,16 +145,19 @@
         <tr>
           <td class="flex">
             <form method="post" action="/backup/modality-types/{{ mt.id }}/move" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="direction" value="up">
               <button type="submit" class="btn btn-sm">&uarr;</button>
             </form>
             <form method="post" action="/backup/modality-types/{{ mt.id }}/move" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="direction" value="down">
               <button type="submit" class="btn btn-sm">&darr;</button>
             </form>
           </td>
           <td>
             <form method="post" action="/backup/modality-types/{{ mt.id }}/update" class="flex" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="text" name="name" value="{{ mt.name }}" maxlength="32" required>
               <button type="submit" class="btn btn-sm">Save</button>
             </form>
@@ -155,6 +165,7 @@
           <td><span class="badge">{{ mt.modality_count }}</span></td>
           <td>
             <form method="post" action="/backup/modality-types/{{ mt.id }}/delete" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="btn btn-sm btn-danger"
                 {% if mt.modality_count > 0 or modality_type_records|length <= 1 %}disabled title="Cannot delete while in use or if last remaining type"{% endif %}>
                 Delete
@@ -168,24 +179,26 @@
   </div>
 </div>
 
+{% if is_admin %}
 <div class="split-grid">
   <div class="card">
-    <h2 style="margin-top:0; font-size:1.05rem;">Download Live Backup</h2>
+    <h2 style="margin-top:0; font-size:1.05rem;">Download Live Backup (Admin Only)</h2>
     <p class="small muted">
       Downloads a consistent, WAL-safe snapshot of the entire SQLite database
-      (modalities, AE titles, routes, custom fields, audit log, and shared password).
+      (modalities, AE titles, routes, custom fields, audit log, and local user accounts).
     </p>
     <a href="/backup/download" class="btn btn-primary">Download .db Backup</a>
   </div>
 
   <div class="card">
-    <h2 style="margin-top:0; font-size:1.05rem;">Restore from Backup</h2>
+    <h2 style="margin-top:0; font-size:1.05rem;">Restore from Backup (Admin Only)</h2>
     <p class="small muted">
       Validates the uploaded <code>.db</code> file (SQLite integrity check + required tables)
       and automatically saves a pre-restore safety snapshot of the current database before replacing it.
     </p>
     <form method="post" action="/backup/restore" enctype="multipart/form-data" class="flex"
       onsubmit="return confirm('Restore database from this backup? Current data will be replaced (a safety snapshot will be saved automatically).');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="file" name="file" accept=".db,.sqlite,.sqlite3" required>
       <button type="submit" class="btn btn-danger">Restore Database</button>
     </form>
@@ -221,4 +234,5 @@
     </table>
   </div>
 </div>
+{% endif %}
 {% endblock %}

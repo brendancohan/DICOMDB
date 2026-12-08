@@ -1,7 +1,7 @@
 import io
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from docx import Document
 
@@ -18,7 +18,7 @@ _MODALITY_RE = re.compile(r"\b(" + "|".join(_MODALITY_TYPES) + r")\b")
 def extract_docx_data(
     file_bytes: bytes,
     filename: str = "",
-    modality_types: Optional[list[str]] = None,
+    modality_types: list[str] | None = None,
 ) -> dict[str, Any]:
     """Extract paragraphs, tables, and heuristic DICOM field suggestions from a .docx file."""
     doc = Document(io.BytesIO(file_bytes))

@@ -1,6 +1,6 @@
 import sqlite3
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +82,7 @@ def restore_database_from_bytes(db_path: str, file_bytes: bytes) -> str:
         db_file = Path(db_path)
         safety_dir = db_file.parent / "pre_restore_backups"
         safety_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         safety_name = f"pre_restore_{stamp}.db"
         safety_path = safety_dir / safety_name
 
@@ -131,7 +131,7 @@ def list_safety_backups(db_path: str) -> list[dict[str, Any]]:
             {
                 "name": p.name,
                 "size_kb": round(stat.st_size / 1024, 1),
-                "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime(
+                "modified": datetime.fromtimestamp(stat.st_mtime, tz=UTC).strftime(
                     "%Y-%m-%d %H:%M:%S UTC"
                 ),
             }

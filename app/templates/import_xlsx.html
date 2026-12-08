@@ -20,6 +20,7 @@
       Upload an <code>.xlsx</code> workbook (e.g. exported from SharePoint or DicomDB). You will be able to choose the sheet, map columns to DicomDB fields, and preview all changes before saving.
     </p>
     <form method="post" action="/import/xlsx/upload" enctype="multipart/form-data" class="flex">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="file" name="file" accept=".xlsx" required>
       <button type="submit" class="btn btn-primary">Upload &amp; Inspect</button>
     </form>
@@ -29,6 +30,7 @@
   <div class="card">
     <h2 style="margin-top:0; font-size:1.05rem;">Step 1: Sheet &amp; Column Mapping — {{ filename }}</h2>
     <form method="post" action="/import/xlsx/preview">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="token" value="{{ token }}">
       <input type="hidden" name="filename" value="{{ filename }}">
 
@@ -159,6 +161,7 @@
     </div>
 
     <form method="post" action="/import/xlsx/commit" class="flex">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="token" value="{{ token }}">
       <input type="hidden" name="filename" value="{{ filename }}">
       <input type="hidden" name="sheet_name" value="{{ sheet_name }}">

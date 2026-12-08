@@ -1,7 +1,6 @@
 import sqlite3
 from pathlib import Path
 
-
 DEFAULT_MODALITY_TYPES = ("CT", "MR", "US", "DX", "CR", "MG", "XA", "NM", "PT", "RF", "OTHER")
 
 

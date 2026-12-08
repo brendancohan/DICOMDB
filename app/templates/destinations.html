@@ -2,13 +2,14 @@
 {% block title %}Destinations - DicomDB{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Routing Destinations</h1>
+  <h1>Routing Destinations <span class="badge">{{ pagination.total }}</span></h1>
 </div>
 
 {% if not is_admin %}
 <div class="card">
   <h2 style="margin-top:0; font-size:1.05rem;">Add Destination (PACS, VNA, Worklist, AI, Print)</h2>
   <form method="post" action="/destinations" class="form-grid" style="align-items:end;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="name">Name *</label>
       <input id="name" name="name" type="text" required placeholder="e.g. Main PACS">
@@ -44,6 +45,37 @@
 </div>
 {% endif %}
 
+<div class="card">
+  <form method="get" action="/destinations" class="form-grid" style="align-items:end;">
+    <div class="field">
+      <label for="dest-q">Search (Name, AE Title, IP, Port, Notes)</label>
+      <input id="dest-q" name="q" type="text" value="{{ filters.q }}" placeholder="e.g. PACS, 10.20.0, 104...">
+    </div>
+    <div class="field">
+      <label for="dest-filter-type">Type</label>
+      <select id="dest-filter-type" name="dest_type">
+        <option value="">All Types</option>
+        {% for t in dest_types %}
+          <option value="{{ t }}" {% if filters.dest_type == t %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="has_routes">Routing</label>
+      <select id="has_routes" name="has_routes">
+        <option value="">All Destinations</option>
+        <option value="yes" {% if filters.has_routes == 'yes' %}selected{% endif %}>Routed (&ge; 1)</option>
+        <option value="no" {% if filters.has_routes == 'no' %}selected{% endif %}>Unrouted (0)</option>
+      </select>
+    </div>
+    <div class="flex">
+      <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      <a href="/destinations" class="btn">Reset</a>
+    </div>
+  </form>
+</div>
+
 <div class="card table-wrap">
   <table>
     <thead>
@@ -67,9 +99,18 @@
         <td><a href="/destinations/{{ d.id }}" class="btn btn-sm">View / Reverse Lookup</a></td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">No destinations configured yet.</td></tr>
+      <tr>
+        <td colspan="6" class="muted">
+          {% if filters.q or filters.dest_type or filters.has_routes %}
+            No destinations match your filters.
+          {% else %}
+            No destinations configured yet.
+          {% endif %}
+        </td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% include "_pagination.html" %}
 </div>
 {% endblock %}

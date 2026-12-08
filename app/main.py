@@ -1,14 +1,15 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.auth import ensure_default_password
+from app.auth import ensure_default_password, get_security_warnings
 from app.config import settings
 from app.database import get_connection, init_db
-from app.deps import RedirectToLogin
+from app.deps import RedirectToLogin, verify_csrf
 from app.routes import (
     audit_routes,
     auth_routes,
@@ -21,6 +22,8 @@ from app.routes import (
     modality_routes,
 )
 
+logger = logging.getLogger("dicomdb")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -28,12 +31,14 @@ async def lifespan(_: FastAPI):
     conn = get_connection(settings.db_path)
     try:
         ensure_default_password(conn)
+        for warning in get_security_warnings(conn):
+            logger.warning("SECURITY WARNING: %s", warning)
     finally:
         conn.close()
     yield
 
 
-app = FastAPI(title="DicomDB", lifespan=lifespan)
+app = FastAPI(title="DicomDB", lifespan=lifespan, dependencies=[Depends(verify_csrf)])
 
 static_dir = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")

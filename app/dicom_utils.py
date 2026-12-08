@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Any
 
 from pynetdicom import AE
-from pynetdicom.sop_class import Verification
+from pynetdicom.sop_class import Verification  # pyright: ignore[reportAttributeAccessIssue]
 
 _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*$")
 
@@ -55,7 +55,7 @@ def validate_port(port: Any) -> bool:
         return False
 
 
-def find_conflicts(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
+def find_conflicts(conn: sqlite3.Connection) -> dict[str, Any]:
     """Detect duplicate AE Titles, IP:Port collisions, and invalid AE Title formats."""
     rows = conn.execute(
         """

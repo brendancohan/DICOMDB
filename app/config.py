@@ -24,7 +24,7 @@ _load_dotenv(_BASE_DIR / ".env")
 
 @dataclass(frozen=True)
 class Settings:
-    host: str = os.getenv("DICOMDB_HOST", "0.0.0.0")
+    host: str = os.getenv("DICOMDB_HOST", "0.0.0.0")  # noqa: S104
     port: int = int(os.getenv("DICOMDB_PORT", "8000"))
     db_path: str = os.getenv("DICOMDB_DB_PATH", str(_BASE_DIR / "data" / "pacs_inventory.db"))
     secret_key: str = os.getenv("DICOMDB_SECRET_KEY", "change-me-in-production")

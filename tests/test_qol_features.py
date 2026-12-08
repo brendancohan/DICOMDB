@@ -1,4 +1,5 @@
 import re
+
 from fastapi.testclient import TestClient
 
 
@@ -107,9 +108,11 @@ def test_change_password_and_safety_download(authed_client: TestClient) -> None:
     )
     assert login_new.status_code == 303
 
+
+def test_admin_safety_backup_download(admin_client: TestClient) -> None:
     # Trigger a restore to create a safety snapshot, then download it
-    backup_bytes = authed_client.get("/backup/download").content
-    restored = authed_client.post(
+    backup_bytes = admin_client.get("/backup/download").content
+    restored = admin_client.post(
         "/backup/restore",
         files={"file": ("b.db", backup_bytes, "application/octet-stream")},
     )
@@ -118,9 +121,9 @@ def test_change_password_and_safety_download(authed_client: TestClient) -> None:
     assert m is not None
     safety_name = m.group(1)
 
-    dl = authed_client.get(f"/backup/safety/{safety_name}")
+    dl = admin_client.get(f"/backup/safety/{safety_name}")
     assert dl.status_code == 200
     assert dl.content[:16] == b"SQLite format 3\x00"
 
-    bad_name = authed_client.get("/backup/safety/..%2F..%2Fetc%2Fpasswd")
+    bad_name = admin_client.get("/backup/safety/..%2F..%2Fetc%2Fpasswd")
     assert bad_name.status_code in (400, 404)

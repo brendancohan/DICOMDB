@@ -1,7 +1,7 @@
 import json
 import re
 import sqlite3
-from typing import Any, Optional
+from typing import Any
 
 from app.auth import hash_password, is_admin_user
 
@@ -34,7 +34,7 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
 def record_audit(
     conn: sqlite3.Connection,
     entity_type: str,
-    entity_id: Optional[int],
+    entity_id: int | None,
     entity_name: str,
     action: str,
     editor_label: str,
@@ -66,7 +66,7 @@ def list_field_definitions(
 ) -> list[dict[str, Any]]:
     where = "" if include_archived else "WHERE archived = 0"
     rows = conn.execute(
-        f"SELECT * FROM field_definitions {where} ORDER BY display_order ASC, id ASC"
+        f"SELECT * FROM field_definitions {where} ORDER BY display_order ASC, id ASC"  # noqa: S608
     ).fetchall()
     result = []
     for r in rows:
@@ -352,7 +352,7 @@ def move_modality_type_order(conn: sqlite3.Connection, type_id: int, direction: 
 # Modalities, AE Titles, and Routes
 # ---------------------------------------------------------------------------
 
-def get_modality(conn: sqlite3.Connection, modality_id: int) -> Optional[dict[str, Any]]:
+def get_modality(conn: sqlite3.Connection, modality_id: int) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM modalities WHERE id = ?", (modality_id,)).fetchone()
     if not row:
         return None
@@ -385,15 +385,13 @@ def get_modality(conn: sqlite3.Connection, modality_id: int) -> Optional[dict[st
     return m
 
 
-def list_modalities(
-    conn: sqlite3.Connection,
+def _build_modality_filter_sql(
     q: str = "",
     modality_type: str = "",
     status: str = "",
     location: str = "",
-    destination_id: Optional[int] = None,
-) -> list[dict[str, Any]]:
-    sql = "SELECT DISTINCT m.* FROM modalities m"
+    destination_id: int | None = None,
+) -> tuple[str, list[Any]]:
     joins: list[str] = []
     wheres: list[str] = []
     params: list[Any] = []
@@ -422,11 +420,54 @@ def list_modalities(
         wheres.append("r.destination_id = ?")
         params.append(destination_id)
 
+    sql = "FROM modalities m"
     if joins:
         sql += " " + " ".join(joins)
     if wheres:
         sql += " WHERE " + " AND ".join(wheres)
-    sql += " ORDER BY m.device_name ASC"
+    return sql, params
+
+
+def count_modalities(
+    conn: sqlite3.Connection,
+    q: str = "",
+    modality_type: str = "",
+    status: str = "",
+    location: str = "",
+    destination_id: int | None = None,
+) -> int:
+    from_where, params = _build_modality_filter_sql(
+        q=q,
+        modality_type=modality_type,
+        status=status,
+        location=location,
+        destination_id=destination_id,
+    )
+    row = conn.execute(f"SELECT COUNT(DISTINCT m.id) {from_where}", params).fetchone()  # noqa: S608
+    return int(row[0]) if row else 0
+
+
+def list_modalities(
+    conn: sqlite3.Connection,
+    q: str = "",
+    modality_type: str = "",
+    status: str = "",
+    location: str = "",
+    destination_id: int | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    from_where, params = _build_modality_filter_sql(
+        q=q,
+        modality_type=modality_type,
+        status=status,
+        location=location,
+        destination_id=destination_id,
+    )
+    sql = f"SELECT DISTINCT m.* {from_where} ORDER BY m.device_name ASC"  # noqa: S608
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
 
     rows = conn.execute(sql, params).fetchall()
     result = []
@@ -469,7 +510,7 @@ def list_locations(conn: sqlite3.Connection) -> list[str]:
 
 def save_modality(
     conn: sqlite3.Connection,
-    modality_id: Optional[int],
+    modality_id: int | None,
     data: dict[str, Any],
     ae_titles: list[dict[str, Any]],
     routes: list[dict[str, Any]],
@@ -545,6 +586,8 @@ def save_modality(
                 idx,
             ),
         )
+        if cur_ae.lastrowid is None:
+            raise RuntimeError("Failed to insert modality AE title")
         ae_id_by_index[idx] = cur_ae.lastrowid
 
     # Replace routes
@@ -569,6 +612,8 @@ def save_modality(
             ),
         )
 
+    if modality_id is None:
+        raise RuntimeError("Failed to determine modality ID")
     new_state = get_modality(conn, modality_id) or {}
     if old is None:
         record_audit(
@@ -624,20 +669,81 @@ def delete_modality(conn: sqlite3.Connection, modality_id: int, editor_label: st
 # Destinations
 # ---------------------------------------------------------------------------
 
-def list_destinations(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    rows = conn.execute(
-        """
-        SELECT d.*, COUNT(DISTINCT r.modality_id) AS modality_count
-        FROM destinations d
-        LEFT JOIN modality_routes r ON r.destination_id = d.id
-        GROUP BY d.id
-        ORDER BY d.name ASC
-        """
-    ).fetchall()
+def _build_destination_filter_sql(
+    q: str = "",
+    dest_type: str = "",
+    has_routes: str = "",
+) -> tuple[str, list[Any]]:
+    wheres: list[str] = []
+    params: list[Any] = []
+
+    if q.strip():
+        like = f"%{q.strip()}%"
+        wheres.append(
+            "(d.name LIKE ? OR d.ae_title LIKE ? OR d.ip_address LIKE ? "
+            "OR CAST(COALESCE(d.port, '') AS TEXT) LIKE ? OR d.notes LIKE ?)"
+        )
+        params.extend([like] * 5)
+
+    if dest_type:
+        wheres.append("d.dest_type = ?")
+        params.append(dest_type)
+
+    sql = "FROM destinations d LEFT JOIN modality_routes r ON r.destination_id = d.id"
+    if wheres:
+        sql += " WHERE " + " AND ".join(wheres)
+    sql += " GROUP BY d.id"
+    if has_routes == "yes":
+        sql += " HAVING COUNT(DISTINCT r.modality_id) > 0"
+    elif has_routes == "no":
+        sql += " HAVING COUNT(DISTINCT r.modality_id) = 0"
+    return sql, params
+
+
+def count_destinations(
+    conn: sqlite3.Connection,
+    q: str = "",
+    dest_type: str = "",
+    has_routes: str = "",
+) -> int:
+    from_where_group, params = _build_destination_filter_sql(
+        q=q,
+        dest_type=dest_type,
+        has_routes=has_routes,
+    )
+    row = conn.execute(
+        f"SELECT COUNT(*) FROM (SELECT d.id {from_where_group})",  # noqa: S608
+        params,
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def list_destinations(
+    conn: sqlite3.Connection,
+    q: str = "",
+    dest_type: str = "",
+    has_routes: str = "",
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    from_where_group, params = _build_destination_filter_sql(
+        q=q,
+        dest_type=dest_type,
+        has_routes=has_routes,
+    )
+    sql = (
+        f"SELECT d.*, COUNT(DISTINCT r.modality_id) AS modality_count "  # noqa: S608
+        f"{from_where_group} ORDER BY d.name ASC"
+    )
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
+    rows = conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]
 
 
-def get_destination(conn: sqlite3.Connection, dest_id: int) -> Optional[dict[str, Any]]:
+def get_destination(conn: sqlite3.Connection, dest_id: int) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM destinations WHERE id = ?", (dest_id,)).fetchone()
     return dict(row) if row else None
 
@@ -660,7 +766,7 @@ def get_destination_modalities(conn: sqlite3.Connection, dest_id: int) -> list[d
 
 def save_destination(
     conn: sqlite3.Connection,
-    dest_id: Optional[int],
+    dest_id: int | None,
     data: dict[str, Any],
     editor_label: str,
 ) -> int:
@@ -702,6 +808,8 @@ def save_destination(
         )
         record_audit(conn, "destination", dest_id, data["name"].strip(), "update", editor_label, {"name": data["name"].strip()})
     conn.commit()
+    if dest_id is None:
+        raise RuntimeError("Failed to determine destination ID")
     return dest_id
 
 
@@ -718,13 +826,11 @@ def delete_destination(conn: sqlite3.Connection, dest_id: int, editor_label: str
 # Audit Log
 # ---------------------------------------------------------------------------
 
-def list_audit_logs(
-    conn: sqlite3.Connection,
+def _build_audit_filter_sql(
     entity_type: str = "",
     action: str = "",
     q: str = "",
-    limit: int = 200,
-) -> list[dict[str, Any]]:
+) -> tuple[str, list[Any]]:
     wheres: list[str] = []
     params: list[Any] = []
     if entity_type:
@@ -738,11 +844,42 @@ def list_audit_logs(
         wheres.append("(entity_name LIKE ? OR editor_label LIKE ? OR changes_json LIKE ?)")
         params.extend([like, like, like])
 
-    sql = "SELECT * FROM audit_log"
+    sql = "FROM audit_log"
     if wheres:
         sql += " WHERE " + " AND ".join(wheres)
-    sql += " ORDER BY id DESC LIMIT ?"
-    params.append(limit)
+    return sql, params
+
+
+def count_audit_logs(
+    conn: sqlite3.Connection,
+    entity_type: str = "",
+    action: str = "",
+    q: str = "",
+) -> int:
+    from_where, params = _build_audit_filter_sql(
+        entity_type=entity_type,
+        action=action,
+        q=q,
+    )
+    row = conn.execute(f"SELECT COUNT(*) {from_where}", params).fetchone()  # noqa: S608
+    return int(row[0]) if row else 0
+
+
+def list_audit_logs(
+    conn: sqlite3.Connection,
+    entity_type: str = "",
+    action: str = "",
+    q: str = "",
+    limit: int = 200,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    from_where, params = _build_audit_filter_sql(
+        entity_type=entity_type,
+        action=action,
+        q=q,
+    )
+    sql = f"SELECT * {from_where} ORDER BY id DESC LIMIT ? OFFSET ?"  # noqa: S608
+    params.extend([limit, offset])
 
     rows = conn.execute(sql, params).fetchall()
     result = []

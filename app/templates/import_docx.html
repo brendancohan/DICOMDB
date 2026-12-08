@@ -16,6 +16,7 @@
 
 <div class="card">
   <form method="post" action="/import/parse" enctype="multipart/form-data" class="flex">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="file" name="file" accept=".docx" required>
     <button type="submit" class="btn btn-primary">Extract &amp; Preview</button>
   </form>
@@ -54,6 +55,7 @@
 
   <div>
     <form method="post" action="/modalities/new">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% include "_modality_form_fields.html" %}
       <button type="submit" class="btn btn-primary">Save Modality to DicomDB</button>
     </form>

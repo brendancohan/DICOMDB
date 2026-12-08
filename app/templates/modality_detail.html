@@ -11,6 +11,7 @@
     <a href="/modalities/{{ modality.id }}/edit" class="btn btn-primary">Edit</a>
     <a href="/modalities/{{ modality.id }}/clone" class="btn">Clone</a>
     <form method="post" action="/modalities/{{ modality.id }}/delete" onsubmit="return confirm('Delete {{ modality.device_name }}?');" style="margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn btn-danger">Delete</button>
     </form>
   </div>

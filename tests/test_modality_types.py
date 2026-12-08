@@ -101,7 +101,7 @@ def test_add_rename_move_delete_modality_type(authed_client: TestClient):
     conn = get_connection(app_config.settings.db_path)
     try:
         logs = list_audit_logs(conn, entity_type="modality_type", limit=20)
-        actions = {(l["entity_name"], l["action"]) for l in logs}
+        actions = {(log["entity_name"], log["action"]) for log in logs}
         assert ("DEXA", "create") in actions
         assert ("BMD", "update") in actions
         assert ("TEMP_TYPE", "delete") in actions

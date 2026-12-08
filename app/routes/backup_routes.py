@@ -1,6 +1,6 @@
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -48,14 +48,15 @@ def _backup_context(
     message: str = "",
     error: str = "",
 ) -> dict:
+    admin = is_admin_user(get_current_user(request))
     return base_context(
         request,
         conn,
         active_nav="backup",
-        safety_backups=list_safety_backups(settings.db_path),
+        safety_backups=list_safety_backups(settings.db_path) if admin else [],
         default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
         modality_type_records=list_modality_type_records(conn),
-        users=list_users(conn) if is_admin_user(get_current_user(request)) else [],
+        users=list_users(conn) if admin else [],
         message=message,
         error=error,
     )
@@ -69,10 +70,10 @@ def backup_page(
     return templates.TemplateResponse(request, "backup.html", _backup_context(request, conn))
 
 
-@router.get("/backup/download")
+@router.get("/backup/download", dependencies=[Depends(require_admin)])
 def download_backup() -> Response:
     data = create_backup_bytes(settings.db_path)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     filename = f"dicomdb_backup_{stamp}.db"
     return Response(
         content=data,
@@ -81,7 +82,7 @@ def download_backup() -> Response:
     )
 
 
-@router.get("/backup/safety/{filename}")
+@router.get("/backup/safety/{filename}", dependencies=[Depends(require_admin)])
 def download_safety_backup(filename: str) -> Response:
     if not _SAFETY_FILENAME_RE.match(filename):
         raise HTTPException(status_code=400, detail="Invalid safety backup filename")
@@ -95,11 +96,10 @@ def download_safety_backup(filename: str) -> Response:
     )
 
 
-@router.post("/backup/restore", response_class=HTMLResponse)
+@router.post("/backup/restore", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 async def restore_backup(
     request: Request,
     file: UploadFile = File(...),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     content = await file.read()
@@ -119,7 +119,7 @@ async def restore_backup(
         None,
         file.filename or "backup.db",
         "restore",
-        get_editor_label(request, editor_label),
+        get_editor_label(request),
         {"safety_backup": safety_name},
     )
     conn.commit()
@@ -139,7 +139,6 @@ async def restore_backup(
 def update_dicom_settings(
     request: Request,
     calling_aet: str = Form(...),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     aet = calling_aet.strip()
@@ -159,7 +158,7 @@ def update_dicom_settings(
         None,
         "calling_aet",
         "update",
-        get_editor_label(request, editor_label),
+        get_editor_label(request),
         {"calling_aet": {"old": old_aet, "new": aet}},
     )
     conn.commit()
@@ -310,11 +309,10 @@ def admin_delete_user(
 def add_modality_type(
     request: Request,
     name: str = Form(...),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     try:
-        created = create_modality_type(conn, name, get_editor_label(request, editor_label))
+        created = create_modality_type(conn, name, get_editor_label(request))
     except ValueError as exc:
         return templates.TemplateResponse(
             request,
@@ -334,11 +332,10 @@ def edit_modality_type(
     type_id: int,
     request: Request,
     name: str = Form(...),
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     try:
-        result = update_modality_type(conn, type_id, name, get_editor_label(request, editor_label))
+        result = update_modality_type(conn, type_id, name, get_editor_label(request))
     except ValueError as exc:
         return templates.TemplateResponse(
             request,
@@ -366,11 +363,10 @@ def edit_modality_type(
 def remove_modality_type(
     type_id: int,
     request: Request,
-    editor_label: str = Form(""),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     try:
-        deleted_name = delete_modality_type(conn, type_id, get_editor_label(request, editor_label))
+        deleted_name = delete_modality_type(conn, type_id, get_editor_label(request))
     except ValueError as exc:
         return templates.TemplateResponse(
             request,

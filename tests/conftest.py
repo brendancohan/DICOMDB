@@ -1,17 +1,48 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import ensure_default_password
+from app.auth import (
+    CSRF_COOKIE_NAME,
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    create_anon_csrf_token,
+    ensure_default_password,
+    generate_csrf_token,
+    login_rate_limiter,
+)
 from app.config import Settings
 from app.database import get_connection, init_db
 from app.main import app
 from app.models import create_user
 
 
+class CsrfTestClient(TestClient):
+    """TestClient that automatically attaches CSRF tokens unless auto_csrf is False."""
+
+    auto_csrf: bool = True
+
+    def request(self, method: str, url: Any, **kwargs: Any) -> Any:
+        if self.auto_csrf and method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            headers = dict(kwargs.pop("headers", None) or {})
+            if CSRF_HEADER_NAME not in headers and CSRF_HEADER_NAME.lower() not in headers:
+                if str(url).split("?", 1)[0] == "/login":
+                    anon_tok = create_anon_csrf_token()
+                    self.cookies.set(CSRF_COOKIE_NAME, anon_tok)
+                    headers[CSRF_HEADER_NAME] = anon_tok
+                else:
+                    session_tok = self.cookies.get(SESSION_COOKIE_NAME)
+                    if session_tok:
+                        headers[CSRF_HEADER_NAME] = generate_csrf_token(session_tok)
+            kwargs["headers"] = headers
+        return super().request(method, url, **kwargs)
+
+
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    login_rate_limiter.reset()
     db_file = str(tmp_path / "test_dicomdb.db")
     test_settings = Settings(
         host="127.0.0.1",
@@ -36,7 +67,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     ensure_default_password(conn)
     conn.close()
 
-    with TestClient(app) as c:
+    with CsrfTestClient(app) as c:
         yield c
 
 

@@ -5,9 +5,17 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.auth import get_editor_label
 from app.config import settings
-from app.deps import base_context, get_db, require_standard_user, require_user, templates
+from app.deps import (
+    base_context,
+    build_pagination,
+    get_db,
+    require_standard_user,
+    require_user,
+    templates,
+)
 from app.models import (
     DESTINATION_TYPES,
+    count_destinations,
     delete_destination,
     get_destination,
     get_destination_modalities,
@@ -22,9 +30,30 @@ router = APIRouter(dependencies=[Depends(require_user)])
 @router.get("/destinations", response_class=HTMLResponse)
 def destinations_page(
     request: Request,
+    q: str = "",
+    dest_type: str = "",
+    has_routes: str = "",
+    page: str = "1",
+    per_page: str = "25",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
-    destinations = list_destinations(conn)
+    total = count_destinations(conn, q=q, dest_type=dest_type, has_routes=has_routes)
+    pagination = build_pagination(
+        total=total,
+        page_raw=page,
+        per_page_raw=per_page,
+        default_per_page=25,
+        base_path="/destinations",
+        query_params={"q": q, "dest_type": dest_type, "has_routes": has_routes},
+    )
+    destinations = list_destinations(
+        conn,
+        q=q,
+        dest_type=dest_type,
+        has_routes=has_routes,
+        limit=pagination["per_page"],
+        offset=pagination["offset"],
+    )
     return templates.TemplateResponse(
         request,
         "destinations.html",
@@ -33,7 +62,9 @@ def destinations_page(
             conn,
             active_nav="destinations",
             destinations=destinations,
+            pagination=pagination,
             dest_types=DESTINATION_TYPES,
+            filters={"q": q, "dest_type": dest_type, "has_routes": has_routes},
         ),
     )
 

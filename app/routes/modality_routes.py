@@ -1,6 +1,6 @@
 import asyncio
 import sqlite3
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -8,11 +8,19 @@ from pydantic import BaseModel
 
 from app.auth import get_editor_label
 from app.config import settings
-from app.deps import base_context, get_db, require_standard_user, require_user, templates
+from app.deps import (
+    base_context,
+    build_pagination,
+    get_db,
+    require_standard_user,
+    require_user,
+    templates,
+)
 from app.dicom_utils import test_dicom_echo, test_tcp_connection, validate_ae_title
 from app.models import (
     MODALITY_STATUSES,
     ROUTE_DIRECTIONS,
+    count_modalities,
     delete_modality,
     get_modality,
     get_setting,
@@ -37,7 +45,7 @@ class EchoTestRequest(BaseModel):
     host: str
     port: int
     called_aet: str
-    calling_aet: Optional[str] = None
+    calling_aet: str | None = None
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -48,9 +56,33 @@ def inventory_page(
     status: str = "",
     location: str = "",
     destination_id: str = "",
+    page: str = "1",
+    per_page: str = "25",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     parsed_destination_id = int(destination_id.strip()) if destination_id.strip().isdigit() else None
+    total = count_modalities(
+        conn,
+        q=q,
+        modality_type=modality_type,
+        status=status,
+        location=location,
+        destination_id=parsed_destination_id,
+    )
+    pagination = build_pagination(
+        total=total,
+        page_raw=page,
+        per_page_raw=per_page,
+        default_per_page=25,
+        base_path="/",
+        query_params={
+            "q": q,
+            "modality_type": modality_type,
+            "status": status,
+            "location": location,
+            "destination_id": str(parsed_destination_id) if parsed_destination_id else "",
+        },
+    )
     modalities = list_modalities(
         conn,
         q=q,
@@ -58,6 +90,8 @@ def inventory_page(
         status=status,
         location=location,
         destination_id=parsed_destination_id,
+        limit=pagination["per_page"],
+        offset=pagination["offset"],
     )
     field_defs = list_field_definitions(conn)
     destinations = list_destinations(conn)
@@ -70,6 +104,7 @@ def inventory_page(
             conn,
             active_nav="inventory",
             modalities=modalities,
+            pagination=pagination,
             field_defs=field_defs,
             destinations=destinations,
             locations=locations,
@@ -123,7 +158,7 @@ def new_modality_page(
     )
 
 
-async def _parse_modality_form(request: Request, field_defs: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], str]:
+async def _parse_modality_form(request: Request, field_defs: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     form = await request.form()
 
     custom_fields: dict[str, Any] = {}
@@ -175,15 +210,14 @@ async def _parse_modality_form(request: Request, field_defs: list[dict[str, Any]
         ae_idx_raw = str(rt_ae_idx[i]).strip() if i < len(rt_ae_idx) else ""
         routes.append(
             {
-                "destination_id": int(dest_id),
+                "destination_id": int(str(dest_id)),
                 "ae_index": int(ae_idx_raw) if ae_idx_raw.isdigit() else None,
                 "direction": str(rt_dirs[i]) if i < len(rt_dirs) else "Send",
                 "notes": str(rt_notes[i]) if i < len(rt_notes) else "",
             }
         )
 
-    editor = str(form.get("editor_label") or "")
-    return data, ae_titles, routes, editor
+    return data, ae_titles, routes
 
 
 @router.post("/modalities/new", dependencies=[Depends(require_standard_user)])
@@ -192,14 +226,14 @@ async def create_modality(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
     field_defs = list_field_definitions(conn)
-    data, ae_titles, routes, editor = await _parse_modality_form(request, field_defs)
+    data, ae_titles, routes = await _parse_modality_form(request, field_defs)
     modality_id = save_modality(
         conn,
         modality_id=None,
         data=data,
         ae_titles=ae_titles,
         routes=routes,
-        editor_label=get_editor_label(request, editor),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url=f"/modalities/{modality_id}", status_code=303)
 
@@ -330,27 +364,25 @@ async def update_modality(
     if not get_modality(conn, modality_id):
         raise HTTPException(status_code=404, detail="Modality not found")
     field_defs = list_field_definitions(conn)
-    data, ae_titles, routes, editor = await _parse_modality_form(request, field_defs)
+    data, ae_titles, routes = await _parse_modality_form(request, field_defs)
     save_modality(
         conn,
         modality_id=modality_id,
         data=data,
         ae_titles=ae_titles,
         routes=routes,
-        editor_label=get_editor_label(request, editor),
+        editor_label=get_editor_label(request),
     )
     return RedirectResponse(url=f"/modalities/{modality_id}", status_code=303)
 
 
 @router.post("/modalities/{modality_id}/delete", dependencies=[Depends(require_standard_user)])
-async def remove_modality(
+def remove_modality(
     modality_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
 ) -> RedirectResponse:
-    form = await request.form()
-    editor = str(form.get("editor_label") or "")
-    delete_modality(conn, modality_id, get_editor_label(request, editor))
+    delete_modality(conn, modality_id, get_editor_label(request))
     return RedirectResponse(url="/", status_code=303)
 
 

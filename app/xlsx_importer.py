@@ -1,7 +1,7 @@
 import io
 import re
 import sqlite3
-from typing import Any, Optional
+from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
@@ -61,7 +61,7 @@ def _normalize_header(text: str) -> str:
 
 def _read_sheet_rows(
     file_bytes: bytes,
-    sheet_name: Optional[str] = None,
+    sheet_name: str | None = None,
     header_row: int = 1,
 ) -> tuple[list[str], str, list[dict[str, Any]], list[list[str]]]:
     if header_row < 1:
@@ -113,7 +113,7 @@ def _read_sheet_rows(
 
 def inspect_xlsx_workbook(
     file_bytes: bytes,
-    sheet_name: Optional[str] = None,
+    sheet_name: str | None = None,
     header_row: int = 1,
 ) -> dict[str, Any]:
     """Inspect an .xlsx workbook and return sheet names, headers, row count, and sample rows."""
@@ -148,7 +148,7 @@ def suggest_column_mapping(
         norm = _normalize_header(h["name"])
         if not norm:
             continue
-        matched_target: Optional[str] = None
+        matched_target: str | None = None
         for key, synonyms in _SYNONYMS.items():
             if norm in synonyms and key not in used_targets:
                 matched_target = key
@@ -431,7 +431,7 @@ def commit_xlsx_import(
 
             preserved_routes: list[dict[str, Any]] = []
             for rt in existing.get("routes") or []:
-                ae_index: Optional[int] = None
+                ae_index: int | None = None
                 if rt.get("ae_title_id") in ae_idx_by_id:
                     ae_index = ae_idx_by_id[rt["ae_title_id"]]
                 elif rt.get("ae_title"):
