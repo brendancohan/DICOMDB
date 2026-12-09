@@ -67,6 +67,24 @@ def is_user_admin(conn: sqlite3.Connection, username: str | None) -> bool:
     return bool(row and row["is_admin"])
 
 
+def get_user_role(conn: sqlite3.Connection, username: str | None) -> str:
+    """Return the effective role ('admin', 'editor', or 'viewer') for a user."""
+    if not username:
+        return "viewer"
+    if is_breakglass_admin(username):
+        return "admin"
+    row = conn.execute(
+        "SELECT is_admin, role FROM users WHERE username = ? COLLATE NOCASE AND is_active = 1",
+        (username.strip(),),
+    ).fetchone()
+    if not row:
+        return "viewer"
+    if row["is_admin"]:
+        return "admin"
+    role = str(row["role"] or "editor").strip().lower()
+    return role if role in ("admin", "editor", "viewer") else "editor"
+
+
 def ensure_default_password(conn: sqlite3.Connection) -> None:
     """Seed the pacsadmin account in users on first startup, migrating any legacy hash."""
     row = conn.execute(

@@ -19,9 +19,17 @@ from app.backup_utils import (
     restore_database_from_bytes,
 )
 from app.config import settings
-from app.deps import base_context, get_db, require_admin, require_user, templates
+from app.deps import (
+    base_context,
+    get_db,
+    require_admin,
+    require_editor_or_admin,
+    require_user,
+    templates,
+)
 from app.dicom_utils import validate_ae_title
 from app.models import (
+    USER_ROLES,
     create_modality_type,
     create_user,
     delete_modality_type,
@@ -35,6 +43,7 @@ from app.models import (
     set_setting,
     toggle_user_active,
     update_modality_type,
+    update_user_role,
 )
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -55,8 +64,12 @@ def _backup_context(
         active_nav="backup",
         safety_backups=list_safety_backups(settings.db_path) if admin else [],
         default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
+        echo_schedule_minutes=get_setting(
+            conn, "echo_schedule_minutes", str(settings.echo_schedule_minutes)
+        ),
         modality_type_records=list_modality_type_records(conn),
         users=list_users(conn) if admin else [],
+        user_roles=USER_ROLES,
         message=message,
         error=error,
     )
@@ -135,10 +148,11 @@ async def restore_backup(
     )
 
 
-@router.post("/backup/settings", response_class=HTMLResponse)
+@router.post("/backup/settings", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
 def update_dicom_settings(
     request: Request,
     calling_aet: str = Form(...),
+    echo_schedule_minutes: str = Form("0"),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     aet = calling_aet.strip()
@@ -150,8 +164,14 @@ def update_dicom_settings(
             _backup_context(request, conn, error=f"Invalid Calling AE Title: {' '.join(issues)}"),
             status_code=400,
         )
+    sched_min = (
+        max(0, int(echo_schedule_minutes.strip()))
+        if echo_schedule_minutes.strip().isdigit()
+        else 0
+    )
     old_aet = get_setting(conn, "calling_aet", settings.calling_aet)
     set_setting(conn, "calling_aet", aet)
+    set_setting(conn, "echo_schedule_minutes", str(sched_min))
     record_audit(
         conn,
         "settings",
@@ -159,13 +179,17 @@ def update_dicom_settings(
         "calling_aet",
         "update",
         get_editor_label(request),
-        {"calling_aet": {"old": old_aet, "new": aet}},
+        {"calling_aet": {"old": old_aet, "new": aet}, "echo_schedule_minutes": sched_min},
     )
     conn.commit()
     return templates.TemplateResponse(
         request,
         "backup.html",
-        _backup_context(request, conn, message=f"Default Calling AE Title updated to '{aet}'."),
+        _backup_context(
+            request,
+            conn,
+            message=f"DICOM settings updated (Calling AET: '{aet}', Scheduled C-ECHO: {sched_min} min).",
+        ),
     )
 
 
@@ -230,11 +254,12 @@ def add_user(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    role: str = Form("editor"),
     admin_user: str = Depends(require_admin),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     try:
-        created = create_user(conn, username, password, admin_user)
+        created = create_user(conn, username, password, admin_user, role=role)
     except ValueError as exc:
         return templates.TemplateResponse(
             request,
@@ -320,7 +345,30 @@ def admin_delete_user(
     )
 
 
-@router.post("/backup/modality-types", response_class=HTMLResponse)
+@router.post("/backup/users/{user_id}/role", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def change_user_role(
+    user_id: int,
+    request: Request,
+    role: str = Form(...),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    try:
+        uname = update_user_role(conn, user_id, role, get_editor_label(request))
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=str(exc)),
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=f"Updated role for '{uname}' to '{role}'."),
+    )
+
+
+@router.post("/backup/modality-types", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
 def add_modality_type(
     request: Request,
     name: str = Form(...),
@@ -342,7 +390,7 @@ def add_modality_type(
     )
 
 
-@router.post("/backup/modality-types/{type_id}/update", response_class=HTMLResponse)
+@router.post("/backup/modality-types/{type_id}/update", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
 def edit_modality_type(
     type_id: int,
     request: Request,
@@ -374,7 +422,7 @@ def edit_modality_type(
     )
 
 
-@router.post("/backup/modality-types/{type_id}/delete", response_class=HTMLResponse)
+@router.post("/backup/modality-types/{type_id}/delete", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
 def remove_modality_type(
     type_id: int,
     request: Request,
@@ -396,7 +444,7 @@ def remove_modality_type(
     )
 
 
-@router.post("/backup/modality-types/{type_id}/move")
+@router.post("/backup/modality-types/{type_id}/move", dependencies=[Depends(require_editor_or_admin)])
 def move_modality_type(
     type_id: int,
     direction: str = Form(...),

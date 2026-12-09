@@ -268,6 +268,7 @@ async def oidc_callback(
             subject=identity["sub"],
             username=identity["username"],
             is_admin=bool(identity["is_admin"]),
+            role=str(identity.get("role") or "editor"),
         )
     except OIDCError as exc:
         status = 403 if "not authorized" in str(exc).lower() else 401

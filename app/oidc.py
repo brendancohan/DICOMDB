@@ -272,10 +272,24 @@ def extract_oidc_identity(
             raise OIDCError("Your account is not authorized to access DicomDB.")
 
     admin_lower = {g.lower() for g in settings.oidc_admin_groups}
-    is_admin = bool(admin_lower and (groups_lower & admin_lower))
+    editor_lower = {g.lower() for g in settings.oidc_editor_groups}
+    viewer_lower = {g.lower() for g in settings.oidc_viewer_groups}
+
+    if admin_lower and (groups_lower & admin_lower):
+        role = "admin"
+    elif editor_lower and (groups_lower & editor_lower):
+        role = "editor"
+    elif viewer_lower and (groups_lower & viewer_lower):
+        role = "viewer"
+    elif editor_lower:
+        role = "viewer"
+    else:
+        role = "editor"
+
     return {
         "sub": sub,
         "username": username[:64],
-        "is_admin": is_admin,
+        "role": role,
+        "is_admin": role == "admin",
         "groups": sorted(groups),
     }

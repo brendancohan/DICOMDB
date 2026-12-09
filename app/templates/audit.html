@@ -41,6 +41,8 @@
       {% if entity_id is not none %}
         <input type="hidden" name="entity_id" value="{{ entity_id }}">
       {% endif %}
+      <input type="hidden" name="sort_by" value="{{ sort_by }}">
+      <input type="hidden" name="sort_dir" value="{{ sort_dir }}">
       <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
       <button type="submit" class="btn btn-primary">Filter</button>
       <a href="/audit" class="btn">Reset</a>
@@ -52,10 +54,10 @@
   <table>
     <thead>
       <tr>
-        <th>Timestamp</th>
-        <th>User</th>
-        <th>Entity</th>
-        <th>Action</th>
+        <th><a href="{{ sort_url('timestamp', 'desc') }}" class="sort-link">Timestamp {% if sort_by == 'timestamp' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('editor_label', 'asc') }}" class="sort-link">User {% if sort_by == 'editor_label' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('entity_type', 'asc') }}" class="sort-link">Entity {% if sort_by == 'entity_type' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('action', 'asc') }}" class="sort-link">Action {% if sort_by == 'action' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
         <th>Details</th>
       </tr>
     </thead>

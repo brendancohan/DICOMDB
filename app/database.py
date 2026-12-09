@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     is_admin INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
+    role TEXT NOT NULL DEFAULT 'editor',
     auth_provider TEXT NOT NULL DEFAULT 'local',
     external_subject TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -116,11 +117,24 @@ CREATE TABLE IF NOT EXISTS modality_types (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS modality_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    modality_id INTEGER NOT NULL REFERENCES modalities(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL,
+    stored_filename TEXT NOT NULL UNIQUE,
+    content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    uploaded_by TEXT NOT NULL DEFAULT '',
+    uploaded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_ae_title ON modality_ae_titles(ae_title);
 CREATE INDEX IF NOT EXISTS idx_ae_modality ON modality_ae_titles(modality_id);
 CREATE INDEX IF NOT EXISTS idx_routes_modality ON modality_routes(modality_id);
 CREATE INDEX IF NOT EXISTS idx_routes_destination ON modality_routes(destination_id);
 CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_attachments_modality ON modality_attachments(modality_id);
 """
 
 
@@ -134,6 +148,7 @@ def init_db(db_path: str) -> None:
             for row in conn.execute("PRAGMA table_info(users)").fetchall()
         }
         for col_name, col_def in (
+            ("role", "TEXT NOT NULL DEFAULT 'editor'"),
             ("auth_provider", "TEXT NOT NULL DEFAULT 'local'"),
             ("external_subject", "TEXT NOT NULL DEFAULT ''"),
         ):
@@ -141,6 +156,9 @@ def init_db(db_path: str) -> None:
                 conn.execute(
                     f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"  # noqa: S608
                 )
+        conn.execute(
+            "UPDATE users SET role = 'admin' WHERE is_admin = 1 AND role != 'admin'"
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_users_provider_sub "
             "ON users(auth_provider, external_subject)"

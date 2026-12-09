@@ -156,6 +156,61 @@
   </table>
 </div>
 
+<div class="card" id="attachments">
+  <h2 style="margin-top:0; font-size:1.05rem;">Documentation Attachments (PHI-Free Only)</h2>
+  {% if attachment_msg %}
+    <div class="alert" style="background:#dcfce7; border:1px solid #86efac; color:#15803d;">{{ attachment_msg }}</div>
+  {% endif %}
+  {% if attachment_err %}
+    <div class="alert alert-error">{{ attachment_err }}</div>
+  {% endif %}
+  {% if can_edit_inventory %}
+  <form method="post" action="/modalities/{{ modality.id }}/attachments" enctype="multipart/form-data" class="flex" style="margin-bottom:0.85rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="file" name="file" required>
+    <input type="text" name="description" placeholder="Description (e.g. DICOM Conformance Statement)" style="min-width:240px; padding:0.4rem 0.55rem; border:1px solid var(--border); border-radius:6px;">
+    <button type="submit" class="btn btn-sm btn-primary">Upload</button>
+  </form>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Filename</th>
+          <th>Description</th>
+          <th>Size</th>
+          <th>Uploaded By</th>
+          <th>Uploaded At</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for att in attachments %}
+        <tr>
+          <td><a href="/modalities/{{ modality.id }}/attachments/{{ att.id }}">{{ att.original_filename }}</a></td>
+          <td class="small">{{ att.description or '—' }}</td>
+          <td class="small muted">{{ (att.size_bytes / 1024) | round(1) }} KB</td>
+          <td class="small">{{ att.uploaded_by }}</td>
+          <td class="small muted">{{ att.uploaded_at }}</td>
+          <td class="flex">
+            <a href="/modalities/{{ modality.id }}/attachments/{{ att.id }}" class="btn btn-sm">Download</a>
+            {% if can_edit_inventory %}
+            <form method="post" action="/modalities/{{ modality.id }}/attachments/{{ att.id }}/delete" style="margin:0;"
+              onsubmit="return confirm('Delete {{ att.original_filename }}?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted small">No attachments uploaded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 {% if recent_audit %}
 <div class="card">
   <div class="page-header" style="margin-bottom:0.5rem;">

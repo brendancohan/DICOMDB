@@ -261,3 +261,15 @@ tr:hover td { background: #f8fafc; }
   padding: 0.65rem 1rem;
   margin-bottom: 0.75rem;
 }
+
+.sort-link {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.sort-link:hover {
+  color: var(--primary);
+  text-decoration: none;
+}

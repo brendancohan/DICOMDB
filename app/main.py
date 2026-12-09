@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -21,6 +23,7 @@ from app.routes import (
     import_routes,
     modality_routes,
 )
+from app.scheduler import echo_monitor_loop
 
 logger = logging.getLogger("dicomdb")
 
@@ -35,7 +38,15 @@ async def lifespan(_: FastAPI):
             logger.warning("SECURITY WARNING: %s", warning)
     finally:
         conn.close()
-    yield
+    stop_event = asyncio.Event()
+    monitor_task = asyncio.create_task(echo_monitor_loop(settings.db_path, stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        monitor_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await monitor_task
 
 
 app = FastAPI(title="DicomDB", lifespan=lifespan, dependencies=[Depends(verify_csrf)])

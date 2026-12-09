@@ -19,10 +19,21 @@
       Default Calling AE Title used when running <code>C-ECHO</code> connectivity tests
       (can also be overridden per-test on any device page).
     </p>
-    <form method="post" action="/backup/settings" class="flex">
+    <form method="post" action="/backup/settings" class="form-grid" style="align-items:end;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="text" name="calling_aet" value="{{ default_calling_aet }}" maxlength="16" required class="mono">
-      <button type="submit" class="btn btn-primary">Save Calling AET</button>
+      <div class="field">
+        <label for="calling_aet">Default Calling AE Title</label>
+        <input id="calling_aet" type="text" name="calling_aet" value="{{ default_calling_aet }}" maxlength="16" required class="mono" {% if not can_edit_settings %}disabled{% endif %}>
+      </div>
+      <div class="field">
+        <label for="echo_schedule_minutes">Scheduled C-ECHO (min, 0 = off)</label>
+        <input id="echo_schedule_minutes" type="number" name="echo_schedule_minutes" min="0" value="{{ echo_schedule_minutes }}" {% if not can_edit_settings %}disabled{% endif %}>
+      </div>
+      {% if can_edit_settings %}
+      <div>
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+      {% endif %}
     </form>
   </div>
 
@@ -66,6 +77,13 @@
       <label for="new_user_password">Password *</label>
       <input id="new_user_password" name="password" type="password" required>
     </div>
+    <div class="field">
+      <label for="new_user_role">Role</label>
+      <select id="new_user_role" name="role">
+        <option value="editor">Editor (Read/Write)</option>
+        <option value="viewer">Viewer (Read-Only)</option>
+      </select>
+    </div>
     <div>
       <button type="submit" class="btn btn-primary">+ Create User</button>
     </div>
@@ -86,7 +104,9 @@
           <td>
             <strong>{{ u.username }}</strong>
             {% if u.auth_provider == 'oidc' %}<span class="badge">SSO</span>{% endif %}
-            {% if u.is_admin %}<span class="badge badge-info">Admin</span>{% endif %}
+            {% if u.is_admin %}<span class="badge badge-info">Admin</span>
+            {% elif u.role == 'viewer' %}<span class="badge">Viewer</span>
+            {% else %}<span class="badge badge-ok">Editor</span>{% endif %}
           </td>
           <td>
             {% if u.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge">Disabled</span>{% endif %}
@@ -104,6 +124,13 @@
           </td>
           <td class="flex">
             {% if not u.is_admin or u.auth_provider == 'oidc' %}
+              {% if u.auth_provider == 'local' %}
+              <form method="post" action="/backup/users/{{ u.id }}/role" style="margin:0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="role" value="{{ 'viewer' if u.role == 'editor' else 'editor' }}">
+                <button type="submit" class="btn btn-sm">Make {{ 'Viewer' if u.role == 'editor' else 'Editor' }}</button>
+              </form>
+              {% endif %}
               <form method="post" action="/backup/users/{{ u.id }}/toggle-active" style="margin:0;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn btn-sm">{{ 'Disable' if u.is_active else 'Enable' }}</button>
@@ -130,11 +157,13 @@
   <p class="small muted">
     Manage the options shown in the Modality Type dropdown. Renaming a type automatically updates all modalities using it.
   </p>
+  {% if can_edit_settings %}
   <form method="post" action="/backup/modality-types" class="flex" style="margin-bottom:1rem;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="text" name="name" maxlength="32" required placeholder="e.g. DEXA, PET-CT, OT">
     <button type="submit" class="btn btn-primary">+ Add Type</button>
   </form>
+  {% endif %}
   <div class="table-wrap">
     <table>
       <thead>

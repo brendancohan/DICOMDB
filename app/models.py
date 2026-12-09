@@ -10,6 +10,32 @@ MODALITY_STATUSES = ["Active", "Maintenance", "Decommissioned"]
 FIELD_TYPES = ["text", "number", "dropdown", "boolean", "date", "textarea", "url"]
 DESTINATION_TYPES = ["PACS", "VNA", "Worklist", "AI", "3D", "Print", "Archive", "Other"]
 ROUTE_DIRECTIONS = ["Send", "MWL", "Query/Retrieve", "MPPS", "Print"]
+USER_ROLES = ("editor", "viewer")
+
+MODALITY_SORT_COLUMNS = {
+    "device_name": "m.device_name",
+    "modality_type": "m.modality_type",
+    "location": "m.location",
+    "ip_address": "m.ip_address",
+    "status": "m.status",
+    "updated_at": "m.updated_at",
+}
+
+DESTINATION_SORT_COLUMNS = {
+    "name": "d.name",
+    "dest_type": "d.dest_type",
+    "ae_title": "d.ae_title",
+    "ip_address": "d.ip_address",
+    "modality_count": "modality_count",
+}
+
+AUDIT_SORT_COLUMNS = {
+    "id": "id",
+    "timestamp": "timestamp",
+    "editor_label": "editor_label",
+    "entity_type": "entity_type",
+    "action": "action",
+}
 
 
 def _slugify_key(label: str) -> str:
@@ -391,6 +417,7 @@ def _build_modality_filter_sql(
     status: str = "",
     location: str = "",
     destination_id: int | None = None,
+    connectivity: str = "",
 ) -> tuple[str, list[Any]]:
     joins: list[str] = []
     wheres: list[str] = []
@@ -419,6 +446,19 @@ def _build_modality_filter_sql(
         joins.append("JOIN modality_routes r ON r.modality_id = m.id")
         wheres.append("r.destination_id = ?")
         params.append(destination_id)
+    if connectivity == "fail":
+        wheres.append(
+            "EXISTS (SELECT 1 FROM modality_ae_titles ac WHERE ac.modality_id = m.id AND ac.last_check_ok = 0)"
+        )
+    elif connectivity == "ok":
+        wheres.append(
+            "EXISTS (SELECT 1 FROM modality_ae_titles ac WHERE ac.modality_id = m.id AND ac.last_check_ok = 1) "
+            "AND NOT EXISTS (SELECT 1 FROM modality_ae_titles ac WHERE ac.modality_id = m.id AND ac.last_check_ok = 0)"
+        )
+    elif connectivity == "untested":
+        wheres.append(
+            "NOT EXISTS (SELECT 1 FROM modality_ae_titles ac WHERE ac.modality_id = m.id AND ac.last_check_ok IS NOT NULL)"
+        )
 
     sql = "FROM modalities m"
     if joins:
@@ -435,6 +475,7 @@ def count_modalities(
     status: str = "",
     location: str = "",
     destination_id: int | None = None,
+    connectivity: str = "",
 ) -> int:
     from_where, params = _build_modality_filter_sql(
         q=q,
@@ -442,6 +483,7 @@ def count_modalities(
         status=status,
         location=location,
         destination_id=destination_id,
+        connectivity=connectivity,
     )
     row = conn.execute(f"SELECT COUNT(DISTINCT m.id) {from_where}", params).fetchone()  # noqa: S608
     return int(row[0]) if row else 0
@@ -454,6 +496,9 @@ def list_modalities(
     status: str = "",
     location: str = "",
     destination_id: int | None = None,
+    connectivity: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
     limit: int | None = None,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
@@ -463,8 +508,11 @@ def list_modalities(
         status=status,
         location=location,
         destination_id=destination_id,
+        connectivity=connectivity,
     )
-    sql = f"SELECT DISTINCT m.* {from_where} ORDER BY m.device_name ASC"  # noqa: S608
+    order_col = MODALITY_SORT_COLUMNS.get(sort_by, "m.device_name")
+    order_dir = "DESC" if sort_dir.lower() == "desc" else "ASC"
+    sql = f"SELECT DISTINCT m.* {from_where} ORDER BY {order_col} {order_dir}, m.id ASC"  # noqa: S608
     if limit is not None:
         sql += " LIMIT ? OFFSET ?"
         params.extend([limit, offset])
@@ -809,6 +857,108 @@ def bulk_assign_route(
     return added, skipped
 
 
+def count_failed_active_modalities(conn: sqlite3.Connection) -> int:
+    """Count Active modalities that currently have at least one failed AE connectivity check."""
+    row = conn.execute(
+        """
+        SELECT COUNT(DISTINCT m.id)
+        FROM modalities m
+        JOIN modality_ae_titles a ON a.modality_id = m.id
+        WHERE m.status = 'Active' AND a.last_check_ok = 0
+        """
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+# ---------------------------------------------------------------------------
+# Modality Attachments
+# ---------------------------------------------------------------------------
+
+def list_modality_attachments(conn: sqlite3.Connection, modality_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM modality_attachments WHERE modality_id = ? ORDER BY id DESC",
+        (modality_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_modality_attachment(conn: sqlite3.Connection, attachment_id: int) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM modality_attachments WHERE id = ?",
+        (attachment_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def create_modality_attachment(
+    conn: sqlite3.Connection,
+    modality_id: int,
+    modality_name: str,
+    original_filename: str,
+    stored_filename: str,
+    content_type: str,
+    size_bytes: int,
+    description: str,
+    editor_label: str,
+) -> dict[str, Any]:
+    cur = conn.execute(
+        """
+        INSERT INTO modality_attachments
+            (modality_id, original_filename, stored_filename, content_type, size_bytes, description, uploaded_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            modality_id,
+            original_filename,
+            stored_filename,
+            content_type or "application/octet-stream",
+            size_bytes,
+            description.strip(),
+            editor_label,
+        ),
+    )
+    att_id = cur.lastrowid
+    record_audit(
+        conn,
+        "modality",
+        modality_id,
+        modality_name,
+        "update",
+        editor_label,
+        {"attachment_added": original_filename, "size_bytes": size_bytes},
+    )
+    conn.commit()
+    return dict(
+        conn.execute("SELECT * FROM modality_attachments WHERE id = ?", (att_id,)).fetchone()
+    )
+
+
+def delete_modality_attachment(
+    conn: sqlite3.Connection,
+    attachment_id: int,
+    modality_name: str,
+    editor_label: str,
+) -> str | None:
+    row = conn.execute(
+        "SELECT * FROM modality_attachments WHERE id = ?",
+        (attachment_id,),
+    ).fetchone()
+    if not row:
+        return None
+    conn.execute("DELETE FROM modality_attachments WHERE id = ?", (attachment_id,))
+    record_audit(
+        conn,
+        "modality",
+        row["modality_id"],
+        modality_name,
+        "update",
+        editor_label,
+        {"attachment_deleted": row["original_filename"]},
+    )
+    conn.commit()
+    return str(row["stored_filename"])
+
+
 # ---------------------------------------------------------------------------
 # Destinations
 # ---------------------------------------------------------------------------
@@ -867,6 +1017,8 @@ def list_destinations(
     q: str = "",
     dest_type: str = "",
     has_routes: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
     limit: int | None = None,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
@@ -875,9 +1027,11 @@ def list_destinations(
         dest_type=dest_type,
         has_routes=has_routes,
     )
+    order_col = DESTINATION_SORT_COLUMNS.get(sort_by, "d.name")
+    order_dir = "DESC" if sort_dir.lower() == "desc" else "ASC"
     sql = (
         f"SELECT d.*, COUNT(DISTINCT r.modality_id) AS modality_count "  # noqa: S608
-        f"{from_where_group} ORDER BY d.name ASC"
+        f"{from_where_group} ORDER BY {order_col} {order_dir}, d.id ASC"
     )
     if limit is not None:
         sql += " LIMIT ? OFFSET ?"
@@ -1020,6 +1174,8 @@ def list_audit_logs(
     entity_type: str = "",
     action: str = "",
     q: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
     limit: int = 200,
     offset: int = 0,
     entity_id: int | None = None,
@@ -1030,7 +1186,9 @@ def list_audit_logs(
         q=q,
         entity_id=entity_id,
     )
-    sql = f"SELECT * {from_where} ORDER BY id DESC LIMIT ? OFFSET ?"  # noqa: S608
+    order_col = AUDIT_SORT_COLUMNS.get(sort_by, "id")
+    order_dir = "ASC" if sort_dir.lower() == "asc" else "DESC"
+    sql = f"SELECT * {from_where} ORDER BY {order_col} {order_dir}, id DESC LIMIT ? OFFSET ?"  # noqa: S608
     params.extend([limit, offset])
 
     rows = conn.execute(sql, params).fetchall()
@@ -1054,7 +1212,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,32}$")
 
 def list_users(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
-        "SELECT id, username, is_admin, is_active, auth_provider, created_at "
+        "SELECT id, username, is_admin, is_active, role, auth_provider, created_at "
         "FROM users ORDER BY is_admin DESC, username ASC"
     ).fetchall()
     return [dict(r) for r in rows]
@@ -1065,12 +1223,14 @@ def provision_oidc_user(
     subject: str,
     username: str,
     is_admin: bool,
+    role: str = "editor",
 ) -> dict[str, Any]:
-    """Create or update an OIDC-authenticated user and sync its admin role."""
+    """Create or update an OIDC-authenticated user and sync its admin/editor/viewer role."""
     cleaned_sub = subject.strip()
     cleaned_name = username.strip()[:64] or cleaned_sub[:64]
+    effective_role = "admin" if is_admin else (role if role in USER_ROLES else "editor")
     existing = conn.execute(
-        "SELECT id, username, is_admin, is_active FROM users "
+        "SELECT id, username, is_admin, is_active, role FROM users "
         "WHERE auth_provider = 'oidc' AND external_subject = ?",
         (cleaned_sub,),
     ).fetchone()
@@ -1078,7 +1238,7 @@ def provision_oidc_user(
     if existing is not None:
         if not existing["is_active"]:
             raise ValueError("This user account has been disabled.")
-        new_admin = 1 if is_admin else 0
+        new_admin = 1 if effective_role == "admin" else 0
         target_name = existing["username"]
         if cleaned_name and cleaned_name != existing["username"]:
             collision = conn.execute(
@@ -1087,10 +1247,14 @@ def provision_oidc_user(
             ).fetchone()
             if not collision:
                 target_name = cleaned_name
-        if target_name != existing["username"] or new_admin != existing["is_admin"]:
+        if (
+            target_name != existing["username"]
+            or new_admin != existing["is_admin"]
+            or effective_role != existing["role"]
+        ):
             conn.execute(
-                "UPDATE users SET username = ?, is_admin = ? WHERE id = ?",
-                (target_name, new_admin, existing["id"]),
+                "UPDATE users SET username = ?, is_admin = ?, role = ? WHERE id = ?",
+                (target_name, new_admin, effective_role, existing["id"]),
             )
             record_audit(
                 conn,
@@ -1101,13 +1265,13 @@ def provision_oidc_user(
                 target_name,
                 {
                     "auth_provider": "oidc",
-                    "is_admin": {"old": bool(existing["is_admin"]), "new": bool(new_admin)},
+                    "role": {"old": existing["role"], "new": effective_role},
                 },
             )
             conn.commit()
         return dict(
             conn.execute(
-                "SELECT id, username, is_admin, is_active, auth_provider, created_at FROM users WHERE id = ?",
+                "SELECT id, username, is_admin, is_active, role, auth_provider, created_at FROM users WHERE id = ?",
                 (existing["id"],),
             ).fetchone()
         )
@@ -1124,10 +1288,10 @@ def provision_oidc_user(
 
     cur = conn.execute(
         """
-        INSERT INTO users (username, password_hash, is_admin, is_active, auth_provider, external_subject)
-        VALUES (?, '!oidc', ?, 1, 'oidc', ?)
+        INSERT INTO users (username, password_hash, is_admin, is_active, role, auth_provider, external_subject)
+        VALUES (?, '!oidc', ?, 1, ?, 'oidc', ?)
         """,
-        (candidate, 1 if is_admin else 0, cleaned_sub),
+        (candidate, 1 if effective_role == "admin" else 0, effective_role, cleaned_sub),
     )
     user_id = cur.lastrowid
     record_audit(
@@ -1137,19 +1301,23 @@ def provision_oidc_user(
         candidate,
         "create",
         candidate,
-        {"auth_provider": "oidc", "is_admin": bool(is_admin)},
+        {"auth_provider": "oidc", "role": effective_role},
     )
     conn.commit()
     return dict(
         conn.execute(
-            "SELECT id, username, is_admin, is_active, auth_provider, created_at FROM users WHERE id = ?",
+            "SELECT id, username, is_admin, is_active, role, auth_provider, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     )
 
 
 def create_user(
-    conn: sqlite3.Connection, username: str, password: str, editor_label: str
+    conn: sqlite3.Connection,
+    username: str,
+    password: str,
+    editor_label: str,
+    role: str = "editor",
 ) -> dict[str, Any]:
     cleaned = username.strip()
     if not USERNAME_RE.match(cleaned):
@@ -1158,13 +1326,16 @@ def create_user(
         )
     if not password:
         raise ValueError("Password cannot be empty.")
+    cleaned_role = role.strip().lower()
+    if cleaned_role not in USER_ROLES:
+        raise ValueError("Role must be 'editor' or 'viewer'.")
     if conn.execute(
         "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (cleaned,)
     ).fetchone():
         raise ValueError(f"User '{cleaned}' already exists.")
     cur = conn.execute(
-        "INSERT INTO users (username, password_hash, is_admin, is_active) VALUES (?, ?, 0, 1)",
-        (cleaned, hash_password(password)),
+        "INSERT INTO users (username, password_hash, is_admin, is_active, role) VALUES (?, ?, 0, 1, ?)",
+        (cleaned, hash_password(password), cleaned_role),
     )
     user_id = cur.lastrowid
     record_audit(
@@ -1174,15 +1345,45 @@ def create_user(
         cleaned,
         "create",
         editor_label,
-        {"username": cleaned},
+        {"username": cleaned, "role": cleaned_role},
     )
     conn.commit()
     return dict(
         conn.execute(
-            "SELECT id, username, is_admin, is_active, created_at FROM users WHERE id = ?",
+            "SELECT id, username, is_admin, is_active, role, auth_provider, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     )
+
+
+def update_user_role(
+    conn: sqlite3.Connection, user_id: int, new_role: str, editor_label: str
+) -> str:
+    row = conn.execute(
+        "SELECT id, username, role, auth_provider FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
+    if not row:
+        raise ValueError("User not found.")
+    if is_admin_user(row["username"]):
+        raise ValueError("Cannot change the role of the administrator account.")
+    if row["auth_provider"] != "local":
+        raise ValueError("SSO user roles are managed by your identity provider.")
+    cleaned_role = new_role.strip().lower()
+    if cleaned_role not in USER_ROLES:
+        raise ValueError("Role must be 'editor' or 'viewer'.")
+    conn.execute("UPDATE users SET role = ? WHERE id = ?", (cleaned_role, user_id))
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        row["username"],
+        "update",
+        editor_label,
+        {"role": {"old": row["role"], "new": cleaned_role}},
+    )
+    conn.commit()
+    return str(row["username"])
 
 
 def reset_user_password(

@@ -23,3 +23,9 @@
 - [x] Add pagination to the inventory (`app/routes/modality_routes.py`) and audit log (`app/routes/audit_routes.py`) views.
 - [x] Persist last TCP / `C-ECHO` connectivity check results and timestamps per AE Title and display status in the inventory table.
 - [x] Add bulk inventory actions (multi-select for status updates, route assignments, or fleet-wide `C-ECHO` sweeps).
+
+## Next-Phase / v2 Roadmap
+- [x] Add sortable table columns (asc/desc) on Inventory, Destinations, and Audit Log.
+- [x] Add a read-only Viewer role (local + OIDC group mapping) for helpdesk/biomed/tech lookup without edit permissions.
+- [x] Add optional scheduled background `C-ECHO` connectivity checks with a topbar alert indicator when Active modalities fail.
+- [x] Add per-modality PHI-free documentation attachments (DICOM conformance statements, network diagrams, vendor manuals).

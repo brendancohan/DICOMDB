@@ -1,10 +1,12 @@
 import asyncio
 import sqlite3
+import uuid
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from app.auth import get_editor_label
@@ -12,6 +14,7 @@ from app.config import settings
 from app.deps import (
     base_context,
     build_pagination,
+    build_sort_url,
     get_db,
     require_standard_user,
     require_user,
@@ -24,14 +27,18 @@ from app.models import (
     bulk_assign_route,
     bulk_update_modality_status,
     count_modalities,
+    create_modality_attachment,
     delete_modality,
+    delete_modality_attachment,
     get_modality,
+    get_modality_attachment,
     get_setting,
     list_audit_logs,
     list_destinations,
     list_field_definitions,
     list_locations,
     list_modalities,
+    list_modality_attachments,
     list_modality_types,
     record_ae_check_result,
     save_modality,
@@ -67,12 +74,25 @@ def inventory_page(
     status: str = "",
     location: str = "",
     destination_id: str = "",
+    connectivity: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
     page: str = "1",
     per_page: str = "25",
     bulk_msg: str = "",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     parsed_destination_id = int(destination_id.strip()) if destination_id.strip().isdigit() else None
+    query_params = {
+        "q": q,
+        "modality_type": modality_type,
+        "status": status,
+        "location": location,
+        "destination_id": str(parsed_destination_id) if parsed_destination_id else "",
+        "connectivity": connectivity,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir,
+    }
     total = count_modalities(
         conn,
         q=q,
@@ -80,6 +100,7 @@ def inventory_page(
         status=status,
         location=location,
         destination_id=parsed_destination_id,
+        connectivity=connectivity,
     )
     pagination = build_pagination(
         total=total,
@@ -87,13 +108,7 @@ def inventory_page(
         per_page_raw=per_page,
         default_per_page=25,
         base_path="/",
-        query_params={
-            "q": q,
-            "modality_type": modality_type,
-            "status": status,
-            "location": location,
-            "destination_id": str(parsed_destination_id) if parsed_destination_id else "",
-        },
+        query_params=query_params,
     )
     modalities = list_modalities(
         conn,
@@ -102,6 +117,9 @@ def inventory_page(
         status=status,
         location=location,
         destination_id=parsed_destination_id,
+        connectivity=connectivity,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
         limit=pagination["per_page"],
         offset=pagination["offset"],
     )
@@ -124,12 +142,23 @@ def inventory_page(
             modality_statuses=MODALITY_STATUSES,
             route_directions=ROUTE_DIRECTIONS,
             bulk_msg=bulk_msg,
+            sort_by=sort_by or "device_name",
+            sort_dir=sort_dir.lower() if sort_dir.lower() in ("asc", "desc") else "asc",
+            sort_url=lambda col, default_dir="asc": build_sort_url(
+                "/",
+                {**query_params, "per_page": pagination["per_page"]},
+                col,
+                sort_by or "device_name",
+                sort_dir.lower() if sort_dir.lower() in ("asc", "desc") else "asc",
+                default_dir=default_dir,
+            ),
             filters={
                 "q": q,
                 "modality_type": modality_type,
                 "status": status,
                 "location": location,
                 "destination_id": parsed_destination_id or "",
+                "connectivity": connectivity,
             },
         ),
     )
@@ -256,6 +285,8 @@ async def create_modality(
 def modality_detail(
     modality_id: int,
     request: Request,
+    attachment_msg: str = "",
+    attachment_err: str = "",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     modality = get_modality(conn, modality_id)
@@ -287,8 +318,127 @@ def modality_detail(
             sections=sections,
             ae_warnings=ae_warnings,
             recent_audit=recent_audit,
+            attachments=list_modality_attachments(conn, modality_id),
+            attachment_msg=attachment_msg,
+            attachment_err=attachment_err,
             default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
         ),
+    )
+
+
+_ALLOWED_ATTACHMENT_EXTS = {
+    ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv",
+    ".txt", ".md", ".png", ".jpg", ".jpeg", ".svg", ".zip",
+}
+_MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+
+
+def _attachments_dir() -> Path:
+    d = Path(settings.db_path).parent / "attachments"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@router.post("/modalities/{modality_id}/attachments", dependencies=[Depends(require_standard_user)])
+async def upload_modality_attachment(
+    modality_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    description: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RedirectResponse:
+    modality = get_modality(conn, modality_id)
+    if not modality:
+        raise HTTPException(status_code=404, detail="Modality not found")
+
+    orig_name = Path(file.filename or "attachment").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in _ALLOWED_ATTACHMENT_EXTS:
+        return RedirectResponse(
+            url=f"/modalities/{modality_id}?attachment_err={quote_plus('Unsupported file type. Allowed: PDF, Office, CSV, TXT, PNG/JPG/SVG, ZIP.')}#attachments",
+            status_code=303,
+        )
+
+    content = await file.read()
+    if not content:
+        return RedirectResponse(
+            url=f"/modalities/{modality_id}?attachment_err={quote_plus('Uploaded file is empty.')}#attachments",
+            status_code=303,
+        )
+    if len(content) > _MAX_ATTACHMENT_BYTES:
+        return RedirectResponse(
+            url=f"/modalities/{modality_id}?attachment_err={quote_plus('File exceeds 15 MB limit.')}#attachments",
+            status_code=303,
+        )
+
+    stored_name = f"{modality_id}_{uuid.uuid4().hex}{ext}"
+    (_attachments_dir() / stored_name).write_bytes(content)
+    create_modality_attachment(
+        conn,
+        modality_id=modality_id,
+        modality_name=str(modality["device_name"]),
+        original_filename=orig_name,
+        stored_filename=stored_name,
+        content_type=file.content_type or "application/octet-stream",
+        size_bytes=len(content),
+        description=description,
+        editor_label=get_editor_label(request),
+    )
+    return RedirectResponse(
+        url=f"/modalities/{modality_id}?attachment_msg={quote_plus(f'Uploaded {orig_name}.')}#attachments",
+        status_code=303,
+    )
+
+
+@router.get("/modalities/{modality_id}/attachments/{attachment_id}")
+def download_modality_attachment(
+    modality_id: int,
+    attachment_id: int,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    att = get_modality_attachment(conn, attachment_id)
+    if not att or att["modality_id"] != modality_id:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    path = _attachments_dir() / att["stored_filename"]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file missing on disk")
+    safe_name = att["original_filename"].replace('"', "_")
+    return Response(
+        content=path.read_bytes(),
+        media_type=att["content_type"] or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/modalities/{modality_id}/attachments/{attachment_id}/delete", dependencies=[Depends(require_standard_user)])
+def remove_modality_attachment(
+    modality_id: int,
+    attachment_id: int,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RedirectResponse:
+    modality = get_modality(conn, modality_id)
+    if not modality:
+        raise HTTPException(status_code=404, detail="Modality not found")
+    att = get_modality_attachment(conn, attachment_id)
+    if not att or att["modality_id"] != modality_id:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    stored = delete_modality_attachment(
+        conn,
+        attachment_id=attachment_id,
+        modality_name=str(modality["device_name"]),
+        editor_label=get_editor_label(request),
+    )
+    if stored:
+        path = _attachments_dir() / stored
+        if path.is_file():
+            path.unlink()
+    return RedirectResponse(
+        url=f"/modalities/{modality_id}?attachment_msg={quote_plus('Attachment deleted.')}#attachments",
+        status_code=303,
     )
 
 

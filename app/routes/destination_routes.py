@@ -8,6 +8,7 @@ from app.config import settings
 from app.deps import (
     base_context,
     build_pagination,
+    build_sort_url,
     get_db,
     require_standard_user,
     require_user,
@@ -33,10 +34,19 @@ def destinations_page(
     q: str = "",
     dest_type: str = "",
     has_routes: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
     page: str = "1",
     per_page: str = "25",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
+    query_params = {
+        "q": q,
+        "dest_type": dest_type,
+        "has_routes": has_routes,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir,
+    }
     total = count_destinations(conn, q=q, dest_type=dest_type, has_routes=has_routes)
     pagination = build_pagination(
         total=total,
@@ -44,16 +54,20 @@ def destinations_page(
         per_page_raw=per_page,
         default_per_page=25,
         base_path="/destinations",
-        query_params={"q": q, "dest_type": dest_type, "has_routes": has_routes},
+        query_params=query_params,
     )
     destinations = list_destinations(
         conn,
         q=q,
         dest_type=dest_type,
         has_routes=has_routes,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
         limit=pagination["per_page"],
         offset=pagination["offset"],
     )
+    active_sort = sort_by or "name"
+    active_dir = sort_dir.lower() if sort_dir.lower() in ("asc", "desc") else "asc"
     return templates.TemplateResponse(
         request,
         "destinations.html",
@@ -64,6 +78,16 @@ def destinations_page(
             destinations=destinations,
             pagination=pagination,
             dest_types=DESTINATION_TYPES,
+            sort_by=active_sort,
+            sort_dir=active_dir,
+            sort_url=lambda col, default_dir="asc": build_sort_url(
+                "/destinations",
+                {**query_params, "per_page": pagination["per_page"]},
+                col,
+                active_sort,
+                active_dir,
+                default_dir=default_dir,
+            ),
             filters={"q": q, "dest_type": dest_type, "has_routes": has_routes},
         ),
     )

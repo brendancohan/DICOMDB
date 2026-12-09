@@ -69,6 +69,8 @@
       </select>
     </div>
     <div class="flex">
+      <input type="hidden" name="sort_by" value="{{ sort_by }}">
+      <input type="hidden" name="sort_dir" value="{{ sort_dir }}">
       <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
       <button type="submit" class="btn btn-primary">Filter</button>
       <a href="/destinations" class="btn">Reset</a>
@@ -80,11 +82,11 @@
   <table>
     <thead>
       <tr>
-        <th>Name</th>
-        <th>Type</th>
-        <th>AE Title</th>
-        <th>Endpoint</th>
-        <th>Routed Modalities</th>
+        <th><a href="{{ sort_url('name') }}" class="sort-link">Name {% if sort_by == 'name' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('dest_type') }}" class="sort-link">Type {% if sort_by == 'dest_type' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('ae_title') }}" class="sort-link">AE Title {% if sort_by == 'ae_title' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('ip_address') }}" class="sort-link">Endpoint {% if sort_by == 'ip_address' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
+        <th><a href="{{ sort_url('modality_count', 'desc') }}" class="sort-link">Routed Modalities {% if sort_by == 'modality_count' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a></th>
         <th>Actions</th>
       </tr>
     </thead>

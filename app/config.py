@@ -56,8 +56,11 @@ class Settings:
     oidc_username_claim: str = os.getenv("DICOMDB_OIDC_USERNAME_CLAIM", "preferred_username")
     oidc_groups_claim: str = os.getenv("DICOMDB_OIDC_GROUPS_CLAIM", "groups")
     oidc_admin_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_ADMIN_GROUPS")
+    oidc_editor_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_EDITOR_GROUPS")
+    oidc_viewer_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_VIEWER_GROUPS")
     oidc_allowed_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_ALLOWED_GROUPS")
     local_login_enabled: bool = _parse_bool("DICOMDB_LOCAL_LOGIN_ENABLED", True)
+    echo_schedule_minutes: int = int(os.getenv("DICOMDB_ECHO_SCHEDULE_MINUTES", "0"))
 
 
 settings = Settings()

@@ -17,6 +17,7 @@ from app.auth import (
     get_csrf_token,
     get_current_user,
     get_security_warnings,
+    get_user_role,
     is_breakglass_admin,
     is_user_admin,
     verify_anon_csrf_token,
@@ -63,11 +64,31 @@ def require_admin(
     return user
 
 
-def require_standard_user(user: str = Depends(require_user)) -> str:
+def require_standard_user(
+    user: str = Depends(require_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> str:
     if is_breakglass_admin(user):
         raise HTTPException(
             status_code=403,
             detail="The pacsadmin account is read-only for inventory and documentation. Sign in with a named user account to make changes.",
+        )
+    if get_user_role(conn, user) == "viewer":
+        raise HTTPException(
+            status_code=403,
+            detail="Read-only Viewer accounts cannot modify inventory or documentation.",
+        )
+    return user
+
+
+def require_editor_or_admin(
+    user: str = Depends(require_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> str:
+    if get_user_role(conn, user) == "viewer":
+        raise HTTPException(
+            status_code=403,
+            detail="Read-only Viewer accounts cannot modify settings.",
         )
     return user
 
@@ -108,22 +129,53 @@ def base_context(
     active_nav: str = "inventory",
     **extra: object,
 ) -> dict:
+    from app.models import count_failed_active_modalities
+
     conflicts = find_conflicts(conn)
     current_user = get_current_user(request) or settings.username
     is_admin = is_user_admin(conn, current_user)
     is_readonly_admin = is_breakglass_admin(current_user)
+    user_role = get_user_role(conn, current_user)
+    is_viewer = user_role == "viewer"
     return {
         "request": request,
         "active_nav": active_nav,
         "conflict_count": conflicts["total_count"],
+        "failed_echo_count": count_failed_active_modalities(conn),
         "username": current_user,
+        "user_role": user_role,
         "is_admin": is_admin,
         "is_readonly_admin": is_readonly_admin,
-        "can_edit_inventory": not is_readonly_admin,
+        "is_viewer": is_viewer,
+        "can_edit_inventory": not is_readonly_admin and not is_viewer,
+        "can_edit_settings": not is_viewer,
         "csrf_token": get_csrf_token(request),
         "security_warnings": get_security_warnings(conn) if is_admin else [],
         **extra,
     }
+
+
+def build_sort_url(
+    base_path: str,
+    query_params: dict[str, Any],
+    col: str,
+    current_sort: str,
+    current_dir: str,
+    default_dir: str = "asc",
+) -> str:
+    next_dir = (
+        ("desc" if current_dir == "asc" else "asc")
+        if current_sort == col
+        else default_dir
+    )
+    clean: dict[str, str] = {}
+    for k, v in query_params.items():
+        if v is not None and str(v) != "":
+            clean[k] = str(v)
+    clean["sort_by"] = col
+    clean["sort_dir"] = next_dir
+    clean["page"] = "1"
+    return f"{base_path}?{urlencode(clean)}"
 
 
 PER_PAGE_OPTIONS = (25, 50, 100)

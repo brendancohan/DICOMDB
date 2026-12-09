@@ -56,7 +56,18 @@
         {% endfor %}
       </select>
     </div>
+    <div class="field">
+      <label for="connectivity">Connectivity</label>
+      <select id="connectivity" name="connectivity">
+        <option value="">Any Status</option>
+        <option value="ok" {% if filters.connectivity == 'ok' %}selected{% endif %}>OK</option>
+        <option value="fail" {% if filters.connectivity == 'fail' %}selected{% endif %}>Fail</option>
+        <option value="untested" {% if filters.connectivity == 'untested' %}selected{% endif %}>Untested</option>
+      </select>
+    </div>
     <div class="flex">
+      <input type="hidden" name="sort_by" value="{{ sort_by }}">
+      <input type="hidden" name="sort_dir" value="{{ sort_dir }}">
       <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
       <button type="submit" class="btn btn-primary">Filter</button>
       <a href="/" class="btn">Reset</a>
@@ -156,13 +167,23 @@
         <th scope="col" class="no-print" style="width:2rem;">
           <input type="checkbox" id="bulk-select-all" aria-label="Select all modalities">
         </th>
-        <th scope="col" data-col-cell="core:device_name">Device Name</th>
-        <th scope="col" data-col-cell="core:modality_type">Type</th>
-        <th scope="col" data-col-cell="core:location">Location</th>
-        <th scope="col" data-col-cell="core:ip_address">Primary IP</th>
+        <th scope="col" data-col-cell="core:device_name">
+          <a href="{{ sort_url('device_name') }}" class="sort-link">Device Name {% if sort_by == 'device_name' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a>
+        </th>
+        <th scope="col" data-col-cell="core:modality_type">
+          <a href="{{ sort_url('modality_type') }}" class="sort-link">Type {% if sort_by == 'modality_type' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a>
+        </th>
+        <th scope="col" data-col-cell="core:location">
+          <a href="{{ sort_url('location') }}" class="sort-link">Location {% if sort_by == 'location' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a>
+        </th>
+        <th scope="col" data-col-cell="core:ip_address">
+          <a href="{{ sort_url('ip_address') }}" class="sort-link">Primary IP {% if sort_by == 'ip_address' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a>
+        </th>
         <th scope="col" data-col-cell="core:ae_titles">AE Titles</th>
         <th scope="col" data-col-cell="core:routes">Routes</th>
-        <th scope="col" data-col-cell="core:status">Status</th>
+        <th scope="col" data-col-cell="core:status">
+          <a href="{{ sort_url('status') }}" class="sort-link">Status {% if sort_by == 'status' %}{{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</a>
+        </th>
         <th scope="col" data-col-cell="core:connectivity">Connectivity</th>
         {% for f in field_defs %}
           <th scope="col" data-col-cell="{{ f.key }}">{{ f.label }}</th>
