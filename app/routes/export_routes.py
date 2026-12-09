@@ -1,11 +1,23 @@
+import re
 import sqlite3
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.config import settings
 from app.deps import base_context, get_db, require_user, templates
-from app.exports import export_csv, export_xlsx
-from app.models import list_destinations, list_field_definitions, list_modalities
+from app.exports import (
+    export_csv,
+    export_modality_config_sheet,
+    export_xlsx,
+    get_config_sheet_template_path,
+)
+from app.models import (
+    get_modality,
+    list_destinations,
+    list_field_definitions,
+    list_modalities,
+)
 
 router = APIRouter(dependencies=[Depends(require_user)])
 
@@ -54,4 +66,23 @@ def downtime_binder(
             destinations=destinations,
             field_defs=field_defs,
         ),
+    )
+
+
+@router.get("/modalities/{modality_id}/config-sheet")
+def download_modality_config_sheet(
+    modality_id: int,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    modality = get_modality(conn, modality_id)
+    if not modality:
+        raise HTTPException(status_code=404, detail="Modality not found")
+    field_defs = list_field_definitions(conn)
+    tpl_path = get_config_sheet_template_path(settings.db_path)
+    xlsx_bytes = export_modality_config_sheet(modality, field_defs, template_path=tpl_path)
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(modality["device_name"])).strip("_") or f"modality_{modality_id}"
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_config_sheet.xlsx"'},
     )

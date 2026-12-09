@@ -4,7 +4,12 @@
 <div class="page-header">
   <div>
     <h1>{{ dest.name }} <span class="badge badge-info">{{ dest.dest_type }}</span></h1>
-    <div class="mono small muted">{{ dest.ae_title }} &bull; {{ dest.ip_address }}:{{ dest.port or '' }}</div>
+    <div class="mono small muted">
+      {{ dest.ae_title }}
+      {% if dest.ae_title %}<button type="button" class="btn btn-sm copy-btn" onclick="copyText('{{ dest.ae_title }}', this)">Copy AE</button>{% endif %}
+      &bull; {{ dest.ip_address }}:{{ dest.port or '' }}
+      {% if dest.ip_address %}<button type="button" class="btn btn-sm copy-btn" onclick="copyText('{{ dest.ip_address }}{% if dest.port %}:{{ dest.port }}{% endif %}', this)">Copy IP</button>{% endif %}
+    </div>
   </div>
   <div class="flex">
     {% if dest.ip_address and dest.port %}

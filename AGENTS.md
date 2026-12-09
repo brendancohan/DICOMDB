@@ -1,7 +1,7 @@
 # DicomDB
 
 ## Overview
-- **Purpose:** Lightweight internal PACS modality inventory and configuration web database replacing unstandardized Word documents. Supports dynamic user-defined fields, modular multi-AE-title devices, routing/reverse-lookup, DICOM validation and `C-ECHO` testing, audit logging, `.docx`/`.xlsx`/config-sheet import assistance, and downtime exports.
+- **Purpose:** Lightweight internal PACS modality inventory and configuration web database replacing unstandardized Word documents. Supports dynamic user-defined fields, modular multi-AE-title devices, routing/reverse-lookup, DICOM validation and persisted/scheduled `C-ECHO` monitoring, audit logging, `.docx`/`.xlsx`/config-sheet import assistance, per-modality config sheet & attachment exports, redundant `.zip` backups, and Prometheus/JSON metrics.
 - **Primary Stack:** Python 3.11+, FastAPI, Uvicorn, Jinja2, SQLite (WAL mode), `pynetdicom`, `python-docx`, `openpyxl`, and local-only CSS/JS. Targeted for Linux (`systemd`) and Windows Server (NSSM) deployment.
 
 ## Commands
@@ -16,7 +16,7 @@
 
 ## Repository Layout
 - `run.py` — Uvicorn entry point reading host/port from `app/config.py`.
-- `app/` — Core backend: `config.py`, `database.py` (SQLite WAL schema), `auth.py` (`scrypt` + signed session cookie, local user accounts + `pacsadmin` admin account), `models.py` (CRUD, dynamic fields, audit diffs), `dicom_utils.py`, `docx_importer.py`, `xlsx_importer.py`, `config_sheet_importer.py`, `backup_utils.py`, `exports.py`, `deps.py`, `main.py`.
+- `app/` — Core backend: `config.py`, `database.py` (SQLite WAL schema), `auth.py` (`scrypt` + signed session cookie, CSRF, rate limiting, `admin`/`editor`/`viewer` roles + `pacsadmin` break-glass account), `oidc.py` (stdlib PKCE SSO client), `scheduler.py` (background `C-ECHO` monitor), `models.py` (CRUD, dynamic fields, attachments, audit diffs, metrics), `dicom_utils.py`, `docx_importer.py`, `xlsx_importer.py`, `config_sheet_importer.py`, `backup_utils.py` (DB + `.zip` redundant backups), `exports.py` (CSV, `.xlsx`, config sheets), `deps.py`, `main.py` (security headers, `/metrics`, `/api/metrics`).
 - `app/routes/` — FastAPI routers (`auth_routes.py`, `modality_routes.py`, `field_routes.py`, `destination_routes.py`, `conflict_routes.py`, `audit_routes.py`, `import_routes.py`, `export_routes.py`, `backup_routes.py`).
 - `app/templates/` & `app/static/` — Jinja2 HTML templates and local-only `app.css` / `app.js`.
 - `scripts/` — Linux & Windows Server helpers (`setup_linux.sh`, `install_linux_service.sh`, `setup_windows.ps1`, `install_windows_service.ps1`, `set_password.py`, `backup_db.py`, `backup_db.ps1`).

@@ -11,6 +11,33 @@
   --ok: #15803d;
   --nav-bg: #162235;
   --nav-text: #e5ecf4;
+  --table-header-bg: #f8fafc;
+  --row-hover-bg: #f8fafc;
+  --hover-bg: #f1f5f9;
+  --input-bg: #ffffff;
+  --badge-bg: #e2e8f0;
+  --badge-text: #1e293b;
+}
+
+[data-theme="dark"] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --ok: #4ade80;
+  --nav-bg: #020617;
+  --nav-text: #e2e8f0;
+  --table-header-bg: #0f172a;
+  --row-hover-bg: #263348;
+  --hover-bg: #334155;
+  --input-bg: #0f172a;
+  --badge-bg: #334155;
+  --badge-text: #e2e8f0;
 }
 
 * { box-sizing: border-box; }
@@ -68,8 +95,8 @@ a:hover { text-decoration: underline; }
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  background: #e2e8f0;
-  color: #1e293b;
+  background: var(--badge-bg);
+  color: var(--badge-text);
 }
 .badge-danger { background: #fee2e2; color: var(--danger); }
 .badge-warn { background: #fef3c7; color: var(--warn); }
@@ -130,7 +157,7 @@ a:hover { text-decoration: underline; }
   cursor: pointer;
   font-weight: 500;
 }
-.btn:hover { background: #f1f5f9; text-decoration: none; }
+.btn:hover { background: var(--hover-bg); text-decoration: none; }
 .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
 .btn-primary:hover { background: var(--primary-hover); }
 .btn-danger { background: #fff; color: var(--danger); border-color: #fca5a5; }
@@ -150,7 +177,8 @@ a:hover { text-decoration: underline; }
   border-radius: 6px;
   font-size: 0.9rem;
   font-family: inherit;
-  background: #fff;
+  background: var(--input-bg);
+  color: var(--text);
 }
 .field input:focus, .field select:focus, .field textarea:focus {
   outline: 2px solid #93c5fd;
@@ -170,12 +198,12 @@ th, td {
   vertical-align: top;
 }
 th {
-  background: #f8fafc;
+  background: var(--table-header-bg);
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
 }
-tr:hover td { background: #f8fafc; }
+tr:hover td { background: var(--row-hover-bg); }
 
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84rem; }
 .muted { color: var(--muted); }
@@ -272,4 +300,17 @@ tr:hover td { background: #f8fafc; }
 .sort-link:hover {
   color: var(--primary);
   text-decoration: none;
+}
+
+.quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.copy-btn {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.72rem;
+  margin-left: 0.25rem;
 }

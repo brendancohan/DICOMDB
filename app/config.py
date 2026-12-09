@@ -61,6 +61,9 @@ class Settings:
     oidc_allowed_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_ALLOWED_GROUPS")
     local_login_enabled: bool = _parse_bool("DICOMDB_LOCAL_LOGIN_ENABLED", True)
     echo_schedule_minutes: int = int(os.getenv("DICOMDB_ECHO_SCHEDULE_MINUTES", "0"))
+    metrics_token: str = os.getenv("DICOMDB_METRICS_TOKEN", "")
+    backup_dirs: tuple[str, ...] = _parse_csv("DICOMDB_BACKUP_DIRS") or ("backups",)
+    backup_keep_days: int = int(os.getenv("DICOMDB_BACKUP_KEEP_DAYS", "30"))
 
 
 settings = Settings()

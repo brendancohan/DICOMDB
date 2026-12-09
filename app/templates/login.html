@@ -4,6 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login - DicomDB</title>
+  <script>
+    (function () {
+      var t = localStorage.getItem("dicomdb_theme");
+      if (!t && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        t = "dark";
+      }
+      if (t === "dark") document.documentElement.dataset.theme = "dark";
+    })();
+  </script>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>

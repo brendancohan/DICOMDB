@@ -2,15 +2,41 @@
 
 Lightweight internal PACS modality inventory and configuration database built with **FastAPI**, **SQLite (WAL mode)**, and **Jinja2**.
 
+## Table of Contents
+- [Features](#features)
+- [Quickstart (Linux)](#quickstart-linux--ubuntu--debian--rhel--rocky--fedora)
+- [Quickstart (Windows Server)](#quickstart-windows-server)
+- [Windows Server Service & Nightly Backups](#windows-server-service--nightly-backups)
+- [Excel (.xlsx) Bulk Import](#excel-xlsx-bulk-import)
+- [OIDC Single Sign-On & Roles](#oidc-single-sign-on-microsoft-entra-id--okta--authentik--keycloak)
+- [Redundant Backups & Monitoring Metrics](#redundant-backups--monitoring-metrics)
+- [Configuration Reference (.env)](#configuration-reference-env)
+- [Troubleshooting](#troubleshooting)
+- [Running Tests & Verification](#running-tests--troubleshooting-verification)
+
+---
+
 ## Features
 
-- **Modality Inventory**: Searchable, filterable, and paginated table of all imaging modalities with show/hide toggles for all columns (built-in and custom) and one-click **Clone**.
-- **Modular Multi-AE-Title Support**: Add unlimited AE Titles, roles (Store, MWL, MPPS, Print, etc.), IP overrides, and ports per device.
-- **Dynamic Custom Fields**: Add new fields (`text`, `number`, `dropdown`, `boolean`, `date`, `textarea`, `url`) from the UI without code changes or database migrations.
-- **Routing & Reverse Lookup**: Filterable, paginated list of PACS, VNA, Worklist, AI, and Print destinations with reverse-lookup showing every modality routed to a given server.
-- **DICOM Validation & Connectivity**: Duplicate AE Title / IP:Port conflict detection plus live **TCP** and **DICOM C-ECHO** (`pynetdicom`) test buttons with configurable **Calling AE Title** (global default + per-test override) and **Test All**.
-- **Assisted `.docx` & Bulk `.xlsx` Import**: Upload legacy Word documents to view extracted tables/text alongside a pre-filled Add Modality form, or upload Excel (`.xlsx`) spreadsheets with interactive column mapping, dry-run preview, and idempotent upsert.
-- **Audit Log, Backup & Exports**: Full change history attributed automatically to signed-in local user accounts, Web UI **Admin / Backup** (download/restore `.db`, manage local user accounts & passwords, configure Calling AET & modality types), plus **CSV**, **Excel (`.xlsx`)**, and printable **Downtime Binder** exports.
+### Inventory & UI
+- **Modality Inventory**: Searchable, filterable, sortable, and paginated table with quick filter pills (`All`, `Active`, `Maintenance`, `Decommissioned`, `Failed C-ECHO`), show/hide toggles for all built-in and custom columns, and one-click **Clone**.
+- **Bulk Actions**: Multi-select modalities to update status, assign routes, or run fleet-wide `C-ECHO` sweeps.
+- **Dynamic Custom Fields**: Add custom fields (`text`, `number`, `dropdown`, `boolean`, `date`, `textarea`, `url`) from the UI without code changes or database migrations.
+- **Productivity & Theme**: One-click **Copy** buttons for AE Titles and IP:Port values, `/` keyboard shortcut to focus search, and a **Dark / Light** mode toggle.
+
+### DICOM & Connectivity
+- **Modular Multi-AE-Title Support**: Add unlimited AE Titles, roles (`Store`, `MWL`, `MPPS`, `Print`, etc.), IP overrides, and ports per device.
+- **Routing & Reverse Lookup**: Filterable, sortable, and paginated list of PACS, VNA, Worklist, AI, and Print destinations with reverse-lookup showing every modality routed to a given server.
+- **Live & Scheduled Connectivity**: Duplicate AE Title / IP:Port conflict detection, live **TCP** and **DICOM C-ECHO** (`pynetdicom`) tests with persisted status/timestamps, optional scheduled background `C-ECHO` monitoring, and a topbar alert badge when Active modalities fail.
+
+### Auth & Security
+- **Roles & SSO**: Local accounts + **OIDC Single Sign-On** (Authorization Code + PKCE S256) with **Admin**, **Editor**, and read-only **Viewer** roles, plus `pacsadmin` break-glass access.
+- **Hardening**: Stateless HMAC CSRF protection, login brute-force rate limiting, startup/UI warnings for insecure defaults, and HTTP security headers (`nosniff`, `DENY`, `Referrer-Policy`, `CSP`, conditional `HSTS`).
+
+### Import, Export, Backups & Monitoring
+- **Imports**: Assisted `.docx` import, bulk `.xlsx` import with interactive column mapping and dry-run preview, and one-device-per-file config sheet / `.zip` import.
+- **Exports & Attachments**: **CSV**, **Excel (`.xlsx`)**, printable **Downtime Binder**, per-modality **Config Sheet (`.xlsx`)** export (built-in or custom `{{placeholder}}` template), and per-modality **PHI-free documentation attachments**.
+- **Audit Log & Backups**: Human-readable change diffs (`field: old -> new`) with **Audit Log CSV** export, full `.zip` backups (DB + attachments) across multiple local/network directories, and Prometheus (`/metrics`) + JSON (`/api/metrics`) endpoints.
 
 ---
 
@@ -185,7 +211,7 @@ nssm start DicomDB
 
 ## Excel (`.xlsx`) Bulk Import
 
-To bulk-import or update modalities from a SharePoint or Excel `.xlsx` workbook (signed in as a named user account):
+To bulk-import or update modalities from a SharePoint or Excel `.xlsx` workbook (signed in as an Editor or OIDC Admin):
 
 1. Open **Import -> Excel (.xlsx) Bulk Import** (`/import/xlsx`) and upload your `.xlsx` file.
 2. **Map Columns:** Select the worksheet, header row number, and how to handle existing devices (`Update existing by Device Name`, `Skip existing`, or `Always create new`). Auto-suggested mappings cover core fields, AE Title fields, and any active **Dynamic Custom Fields**.
@@ -193,6 +219,56 @@ To bulk-import or update modalities from a SharePoint or Excel `.xlsx` workbook 
 3. **Dry-Run Preview & Commit:** Review the **Create / Update / Skip / Error** summary and any DICOM AE validation warnings before committing. Updating existing devices preserves their configured routes and any unmapped custom fields, and records full entries in the **Audit Log**.
 
 For **one-device-per-file** SharePoint config spreadsheets (AIS vertical config sheets or EXA grid templates), use **Import -> Config Sheets / .zip** (`/import/config-sheets`) to upload individual `.xlsx` files or a `.zip` archive in bulk. It auto-skips blank templates, creates/links PACS and Worklist destinations and routes, and optionally creates `Subnet`/`Gateway` custom fields.
+
+---
+
+## OIDC Single Sign-On (Microsoft Entra ID / Okta / Authentik / Keycloak)
+
+DicomDB supports OIDC **Authorization Code Flow + PKCE (S256)** using Python stdlib (no extra runtime dependencies). Configure it in `.env`:
+
+```env
+DICOMDB_OIDC_ENABLED=true
+DICOMDB_OIDC_PROVIDER_NAME=Microsoft Entra ID
+DICOMDB_OIDC_ISSUER=https://login.microsoftonline.com/<TENANT_ID>/v2.0
+DICOMDB_OIDC_CLIENT_ID=<APP_CLIENT_ID>
+DICOMDB_OIDC_CLIENT_SECRET=<APP_CLIENT_SECRET>
+DICOMDB_OIDC_REDIRECT_URI=https://dicomdb.example.org/auth/oidc/callback
+DICOMDB_OIDC_ADMIN_GROUPS=PACS-Admins
+DICOMDB_OIDC_EDITOR_GROUPS=PACS-Editors
+DICOMDB_OIDC_VIEWER_GROUPS=PACS-Viewers
+DICOMDB_OIDC_ALLOWED_GROUPS=
+DICOMDB_LOCAL_LOGIN_ENABLED=true
+```
+
+- **Auto-provisioning & Role Sync:** OIDC users are automatically provisioned in `users` on first sign-in, and their role (`admin`, `editor`, or `viewer`) is synced from `DICOMDB_OIDC_GROUPS_CLAIM` (`groups` by default) on each login.
+- **Break-Glass Access:** Set `DICOMDB_LOCAL_LOGIN_ENABLED=false` to enforce SSO-only for staff while keeping `pacsadmin` break-glass login available at `/login?local=1`.
+
+---
+
+## Redundant Backups & Monitoring Metrics
+
+- **Full `.zip` Backups:** Includes a WAL-safe SQLite snapshot (`pacs_inventory.db`) and all uploaded files in `data/attachments/`. Both `.db` and `.zip` files can be restored from **Admin / Backup**.
+- **Multi-Destination Redundancy:** Set `DICOMDB_BACKUP_DIRS=backups,\\fileserver\pacs-backups\dicomdb` (or `/mnt/nfs/dicomdb-backups` on Linux) in `.env`. Each run writes a timestamped `.zip` to every target independently and prunes files older than `DICOMDB_BACKUP_KEEP_DAYS` (default `30`, `0` = keep forever).
+- **Prometheus & JSON Metrics:**
+  - `GET /metrics` — Prometheus exposition format (`dicomdb_modalities_total`, `dicomdb_conflicts_total`, `dicomdb_active_modalities_echo_ok`, `dicomdb_active_modalities_echo_failed`, etc.).
+  - `GET /api/metrics` — JSON summary including the list of currently failing Active modalities.
+  - Set `DICOMDB_METRICS_TOKEN` in `.env` for bearer-token scraping (`Authorization: Bearer <token>`), or access with an authenticated session.
+
+---
+
+## Configuration Reference (`.env`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `DICOMDB_HOST` / `DICOMDB_PORT` | `0.0.0.0` / `8000` | Listen address and port |
+| `DICOMDB_SECRET_KEY` | `change-me-in-production` | Session & CSRF signing key (set ≥32 random chars in prod) |
+| `DICOMDB_COOKIE_SECURE` | `false` | Set `true` behind HTTPS (also enables `HSTS`) |
+| `DICOMDB_PROXY_HEADERS` | `false` | Trust `X-Forwarded-*` headers from `DICOMDB_FORWARDED_ALLOW_IPS` |
+| `DICOMDB_CALLING_AET` | `DICOMDB` | Default Calling AE Title for `C-ECHO` |
+| `DICOMDB_ECHO_SCHEDULE_MINUTES` | `0` | Background `C-ECHO` sweep interval in minutes (`0` = off) |
+| `DICOMDB_BACKUP_DIRS` | `backups` | Comma-separated local/network backup directories |
+| `DICOMDB_BACKUP_KEEP_DAYS` | `30` | Retention window per backup directory (`0` = keep forever) |
+| `DICOMDB_METRICS_TOKEN` | `""` | Optional Bearer token for `/metrics` and `/api/metrics` |
 
 ---
 
@@ -209,29 +285,9 @@ For **one-device-per-file** SharePoint config spreadsheets (AIS vertical config 
 
 ---
 
-## OIDC Single Sign-On (Microsoft Entra ID / Okta / Authentik / Keycloak)
-
-DicomDB supports OIDC **Authorization Code Flow + PKCE (S256)** using Python stdlib (no extra runtime dependencies). Configure it in `.env`:
-
-```env
-DICOMDB_OIDC_ENABLED=true
-DICOMDB_OIDC_PROVIDER_NAME=Microsoft Entra ID
-DICOMDB_OIDC_ISSUER=https://login.microsoftonline.com/<TENANT_ID>/v2.0
-DICOMDB_OIDC_CLIENT_ID=<APP_CLIENT_ID>
-DICOMDB_OIDC_CLIENT_SECRET=<APP_CLIENT_SECRET>
-DICOMDB_OIDC_REDIRECT_URI=https://dicomdb.example.org/auth/oidc/callback
-DICOMDB_OIDC_ADMIN_GROUPS=PACS-Admins
-DICOMDB_LOCAL_LOGIN_ENABLED=true
-```
-
-- **Auto-provisioning & Role Sync:** OIDC users are automatically provisioned in `users` on first sign-in, and their admin role is synced from `DICOMDB_OIDC_GROUPS_CLAIM` (`groups` by default) on each login.
-- **Break-Glass Access:** Set `DICOMDB_LOCAL_LOGIN_ENABLED=false` to enforce SSO-only for staff while keeping `pacsadmin` break-glass login available at `/login?local=1`.
-
----
-
 ## Running Tests & Troubleshooting Verification
 
-The test suite is **100% safe to run on a production server**—every test uses an isolated temporary SQLite database and never touches `data/pacs_inventory.db`. Run it after a `git pull` upgrade, a Python upgrade, or when troubleshooting to verify authentication, multi-AE-title CRUD, dynamic fields, routing, DICOM validation, Calling AET overrides, `.docx` & `.xlsx` import, exports, and backup/restore.
+The test suite is **100% safe to run on a production server**—every test uses an isolated temporary SQLite database and never touches `data/pacs_inventory.db`. Run it after a `git pull` upgrade, a Python upgrade, or when troubleshooting.
 
 **Windows Server (PowerShell):**
 ```powershell

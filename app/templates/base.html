@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}DicomDB{% endblock %}</title>
+  <script>
+    (function () {
+      var t = localStorage.getItem("dicomdb_theme");
+      if (!t && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        t = "dark";
+      }
+      if (t === "dark") document.documentElement.dataset.theme = "dark";
+    })();
+  </script>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
@@ -36,6 +45,7 @@
       <a href="/export/csv" class="nav-link">CSV</a>
       <a href="/export/xlsx" class="nav-link">Excel</a>
       <a href="/export/downtime" class="nav-link" target="_blank">Downtime Binder</a>
+      <button type="button" id="theme-toggle-btn" class="btn btn-sm" title="Toggle dark/light mode">Dark</button>
       <form method="post" action="/logout" style="margin:0;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-sm">Logout</button>

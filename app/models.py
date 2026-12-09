@@ -870,6 +870,56 @@ def count_failed_active_modalities(conn: sqlite3.Connection) -> int:
     return int(row[0]) if row else 0
 
 
+def collect_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Collect inventory, conflict, and connectivity metrics for Prometheus/JSON endpoints."""
+    from app.dicom_utils import find_conflicts
+
+    status_counts = {s: 0 for s in MODALITY_STATUSES}
+    for row in conn.execute(
+        "SELECT status, COUNT(*) AS cnt FROM modalities GROUP BY status"
+    ).fetchall():
+        status_counts[str(row["status"])] = int(row["cnt"])
+
+    ae_total = int(conn.execute("SELECT COUNT(*) FROM modality_ae_titles").fetchone()[0])
+    dest_total = int(conn.execute("SELECT COUNT(*) FROM destinations").fetchone()[0])
+    conflicts_total = int(find_conflicts(conn)["total_count"])
+
+    active_ok = int(
+        conn.execute(
+            """
+            SELECT COUNT(DISTINCT m.id) FROM modalities m
+            WHERE m.status = 'Active'
+              AND EXISTS (SELECT 1 FROM modality_ae_titles a WHERE a.modality_id = m.id AND a.last_check_ok = 1)
+              AND NOT EXISTS (SELECT 1 FROM modality_ae_titles a WHERE a.modality_id = m.id AND a.last_check_ok = 0)
+            """
+        ).fetchone()[0]
+    )
+    active_failed = count_failed_active_modalities(conn)
+    active_untested = max(0, status_counts.get("Active", 0) - active_ok - active_failed)
+
+    failing_rows = conn.execute(
+        """
+        SELECT m.id, m.device_name, a.ae_title, a.last_check_message, a.last_check_at
+        FROM modalities m
+        JOIN modality_ae_titles a ON a.modality_id = m.id
+        WHERE m.status = 'Active' AND a.last_check_ok = 0
+        ORDER BY m.device_name ASC, a.ae_title ASC
+        """
+    ).fetchall()
+
+    return {
+        "modalities_by_status": status_counts,
+        "modalities_total": sum(status_counts.values()),
+        "ae_titles_total": ae_total,
+        "destinations_total": dest_total,
+        "conflicts_total": conflicts_total,
+        "active_echo_ok": active_ok,
+        "active_echo_failed": active_failed,
+        "active_echo_untested": active_untested,
+        "failing_modalities": [dict(r) for r in failing_rows],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Modality Attachments
 # ---------------------------------------------------------------------------

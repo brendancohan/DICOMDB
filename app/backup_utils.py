@@ -1,5 +1,8 @@
+import io
 import sqlite3
 import tempfile
+import time
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -137,3 +140,85 @@ def list_safety_backups(db_path: str) -> list[dict[str, Any]]:
             }
         )
     return items
+
+
+def create_full_backup_zip_bytes(db_path: str) -> bytes:
+    """Create a ZIP containing a WAL-safe SQLite snapshot and all uploaded attachments."""
+    db_bytes = create_backup_bytes(db_path)
+    attachments_dir = Path(db_path).parent / "attachments"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("pacs_inventory.db", db_bytes)
+        if attachments_dir.is_dir():
+            for p in sorted(attachments_dir.iterdir()):
+                if p.is_file():
+                    zf.write(p, arcname=f"attachments/{p.name}")
+    return buf.getvalue()
+
+
+def restore_full_backup_zip_bytes(db_path: str, zip_bytes: bytes) -> str:
+    """Restore both SQLite DB and attachments from a full DicomDB .zip backup."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Uploaded file is not a valid ZIP archive.") from exc
+
+    with zf:
+        if "pacs_inventory.db" not in zf.namelist():
+            raise ValueError("ZIP archive is missing 'pacs_inventory.db'.")
+        db_bytes = zf.read("pacs_inventory.db")
+        safety_name = restore_database_from_bytes(db_path, db_bytes)
+
+        attachments_dir = Path(db_path).parent / "attachments"
+        attachments_dir.mkdir(parents=True, exist_ok=True)
+        for member in zf.namelist():
+            if not member.startswith("attachments/") or member.endswith("/"):
+                continue
+            safe_name = Path(member).name
+            if not safe_name:
+                continue
+            (attachments_dir / safe_name).write_bytes(zf.read(member))
+    return safety_name
+
+
+def restore_backup_auto(db_path: str, file_bytes: bytes) -> str:
+    """Restore from either a .zip full backup or a raw .db SQLite backup."""
+    if file_bytes[:4] == b"PK\x03\x04":
+        return restore_full_backup_zip_bytes(db_path, file_bytes)
+    return restore_database_from_bytes(db_path, file_bytes)
+
+
+def run_redundant_backup(
+    db_path: str,
+    backup_dirs: tuple[str, ...] | list[str],
+    keep_days: int = 30,
+) -> list[dict[str, Any]]:
+    """Write timestamped full .zip backups to one or more local/network directories."""
+    zip_bytes = create_full_backup_zip_bytes(db_path)
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    filename = f"dicomdb_backup_{stamp}.zip"
+    cutoff = time.time() - (keep_days * 86400) if keep_days > 0 else None
+
+    results: list[dict[str, Any]] = []
+    for raw_dir in backup_dirs:
+        dir_str = str(raw_dir).strip()
+        if not dir_str:
+            continue
+        target_dir = Path(dir_str)
+        dest_path = target_dir / filename
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            tmp_path = target_dir / f".{filename}.tmp"
+            tmp_path.write_bytes(zip_bytes)
+            tmp_path.replace(dest_path)
+
+            if cutoff is not None:
+                for pattern in ("dicomdb_backup_*.zip", "pacs_inventory_*.db"):
+                    for old_file in target_dir.glob(pattern):
+                        if old_file.is_file() and old_file.stat().st_mtime < cutoff:
+                            old_file.unlink(missing_ok=True)
+
+            results.append({"dir": dir_str, "ok": True, "path": str(dest_path), "error": ""})
+        except OSError as exc:
+            results.append({"dir": dir_str, "ok": False, "path": "", "error": str(exc)})
+    return results

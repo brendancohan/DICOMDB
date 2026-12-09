@@ -15,8 +15,10 @@ from app.auth import (
 )
 from app.backup_utils import (
     create_backup_bytes,
+    create_full_backup_zip_bytes,
     list_safety_backups,
-    restore_database_from_bytes,
+    restore_backup_auto,
+    run_redundant_backup,
 )
 from app.config import settings
 from app.deps import (
@@ -28,6 +30,7 @@ from app.deps import (
     templates,
 )
 from app.dicom_utils import validate_ae_title
+from app.exports import get_config_sheet_template_path
 from app.models import (
     USER_ROLES,
     create_modality_type,
@@ -63,6 +66,8 @@ def _backup_context(
         conn,
         active_nav="backup",
         safety_backups=list_safety_backups(settings.db_path) if admin else [],
+        backup_dirs=list(settings.backup_dirs) if admin else [],
+        has_custom_config_template=get_config_sheet_template_path(settings.db_path).is_file(),
         default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
         echo_schedule_minutes=get_setting(
             conn, "echo_schedule_minutes", str(settings.echo_schedule_minutes)
@@ -95,6 +100,48 @@ def download_backup() -> Response:
     )
 
 
+@router.get("/backup/download-zip", dependencies=[Depends(require_admin)])
+def download_full_backup_zip() -> Response:
+    data = create_full_backup_zip_bytes(settings.db_path)
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    filename = f"dicomdb_full_backup_{stamp}.zip"
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/backup/run-now", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def run_redundant_backup_now(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    results = run_redundant_backup(
+        settings.db_path, settings.backup_dirs, keep_days=settings.backup_keep_days
+    )
+    ok_dirs = [r["dir"] for r in results if r["ok"]]
+    fail_msgs = [f"{r['dir']} ({r['error']})" for r in results if not r["ok"]]
+    record_audit(
+        conn,
+        "database",
+        None,
+        "redundant_backup",
+        "create",
+        get_editor_label(request),
+        {"ok_dirs": ok_dirs, "failed": fail_msgs},
+    )
+    conn.commit()
+    msg = f"Backup written to: {', '.join(ok_dirs)}." if ok_dirs else ""
+    err = f"Backup failed for: {'; '.join(fail_msgs)}" if fail_msgs else ""
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=msg, error=err),
+        status_code=200 if ok_dirs else 500,
+    )
+
+
 @router.get("/backup/safety/{filename}", dependencies=[Depends(require_admin)])
 def download_safety_backup(filename: str) -> Response:
     if not _SAFETY_FILENAME_RE.match(filename):
@@ -117,7 +164,7 @@ async def restore_backup(
 ) -> HTMLResponse:
     content = await file.read()
     try:
-        safety_name = restore_database_from_bytes(settings.db_path, content)
+        safety_name = restore_backup_auto(settings.db_path, content)
     except ValueError as exc:
         return templates.TemplateResponse(
             request,
@@ -452,3 +499,68 @@ def move_modality_type(
 ) -> RedirectResponse:
     move_modality_type_order(conn, type_id, direction)
     return RedirectResponse(url="/backup#modality-types", status_code=303)
+
+
+@router.post("/backup/config-sheet-template", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
+async def upload_config_sheet_template(
+    request: Request,
+    file: UploadFile = File(...),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    import io
+
+    from openpyxl import load_workbook
+
+    content = await file.read()
+    try:
+        load_workbook(io.BytesIO(content))
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(request, conn, error=f"Invalid .xlsx template: {exc}"),
+            status_code=400,
+        )
+    tpl_path = get_config_sheet_template_path(settings.db_path)
+    tpl_path.parent.mkdir(parents=True, exist_ok=True)
+    tpl_path.write_bytes(content)
+    record_audit(
+        conn,
+        "settings",
+        None,
+        "config_sheet_template",
+        "update",
+        get_editor_label(request),
+        {"filename": file.filename or "config_sheet_template.xlsx"},
+    )
+    conn.commit()
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message="Custom configuration sheet template uploaded."),
+    )
+
+
+@router.post("/backup/config-sheet-template/delete", response_class=HTMLResponse, dependencies=[Depends(require_editor_or_admin)])
+def delete_config_sheet_template(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    tpl_path = get_config_sheet_template_path(settings.db_path)
+    if tpl_path.is_file():
+        tpl_path.unlink()
+    record_audit(
+        conn,
+        "settings",
+        None,
+        "config_sheet_template",
+        "delete",
+        get_editor_label(request),
+        {"reverted_to_builtin": True},
+    )
+    conn.commit()
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message="Reverted to built-in configuration sheet template."),
+    )

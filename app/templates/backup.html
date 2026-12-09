@@ -213,27 +213,64 @@
   </div>
 </div>
 
+<div class="card" id="config-sheet-template">
+  <h2 style="margin-top:0; font-size:1.05rem;">Modality Config Sheet Template (.xlsx)</h2>
+  <p class="small muted">
+    Upload a custom <code>.xlsx</code> template with placeholders such as
+    <code>{% raw %}{{device_name}}{% endraw %}</code>, <code>{% raw %}{{modality_type}}{% endraw %}</code>,
+    <code>{% raw %}{{ip_address}}{% endraw %}</code>, <code>{% raw %}{{ae_title}}{% endraw %}</code>,
+    <code>{% raw %}{{port}}{% endraw %}</code>, <code>{% raw %}{{ae_titles}}{% endraw %}</code>,
+    <code>{% raw %}{{routes}}{% endraw %}</code>, <code>{% raw %}{{pacs_destination}}{% endraw %}</code>,
+    <code>{% raw %}{{mwl_destination}}{% endraw %}</code>, or <code>{% raw %}{{cf.&lt;field_key&gt;}}{% endraw %}</code>.
+  </p>
+  {% if can_edit_settings %}
+  <div class="flex">
+    <form method="post" action="/backup/config-sheet-template" enctype="multipart/form-data" class="flex" style="margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="file" name="file" accept=".xlsx" required>
+      <button type="submit" class="btn btn-sm btn-primary">Upload Template</button>
+    </form>
+    {% if has_custom_config_template %}
+    <form method="post" action="/backup/config-sheet-template/delete" style="margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-danger">Use Built-In Default</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
 {% if is_admin %}
 <div class="split-grid">
   <div class="card">
     <h2 style="margin-top:0; font-size:1.05rem;">Download Live Backup (Admin Only)</h2>
     <p class="small muted">
-      Downloads a consistent, WAL-safe snapshot of the entire SQLite database
-      (modalities, AE titles, routes, custom fields, audit log, and local user accounts).
+      Downloads a consistent, WAL-safe snapshot of the SQLite database (<code>.db</code>) or a full
+      <code>.zip</code> archive including all uploaded modality attachments.
     </p>
-    <a href="/backup/download" class="btn btn-primary">Download .db Backup</a>
+    <div class="flex">
+      <a href="/backup/download" class="btn">Download .db</a>
+      <a href="/backup/download-zip" class="btn btn-primary">Download Full .zip</a>
+      <form method="post" action="/backup/run-now" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn">Run Redundant Backup Now</button>
+      </form>
+    </div>
+    {% if backup_dirs %}
+      <p class="small muted" style="margin-top:0.5rem; margin-bottom:0;">Targets: <code>{{ backup_dirs|join(', ') }}</code></p>
+    {% endif %}
   </div>
 
   <div class="card">
     <h2 style="margin-top:0; font-size:1.05rem;">Restore from Backup (Admin Only)</h2>
     <p class="small muted">
-      Validates the uploaded <code>.db</code> file (SQLite integrity check + required tables)
-      and automatically saves a pre-restore safety snapshot of the current database before replacing it.
+      Validates the uploaded <code>.db</code> or full <code>.zip</code> backup and automatically saves a
+      pre-restore safety snapshot before replacing live data.
     </p>
     <form method="post" action="/backup/restore" enctype="multipart/form-data" class="flex"
       onsubmit="return confirm('Restore database from this backup? Current data will be replaced (a safety snapshot will be saved automatically).');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="file" name="file" accept=".db,.sqlite,.sqlite3" required>
+      <input type="file" name="file" accept=".db,.sqlite,.sqlite3,.zip" required>
       <button type="submit" class="btn btn-danger">Restore Database</button>
     </form>
   </div>

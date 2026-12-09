@@ -6,16 +6,17 @@
     <h1>{{ modality.device_name }} <span class="badge badge-info">{{ modality.modality_type }}</span></h1>
     <div class="small muted">{{ modality.manufacturer }} {{ modality.model }} &bull; {{ modality.location or 'No location' }}</div>
   </div>
-  {% if can_edit_inventory %}
   <div class="flex">
+    <a href="/modalities/{{ modality.id }}/config-sheet" class="btn">Config Sheet (.xlsx)</a>
+    {% if can_edit_inventory %}
     <a href="/modalities/{{ modality.id }}/edit" class="btn btn-primary">Edit</a>
     <a href="/modalities/{{ modality.id }}/clone" class="btn">Clone</a>
     <form method="post" action="/modalities/{{ modality.id }}/delete" onsubmit="return confirm('Delete {{ modality.device_name }}?');" style="margin:0;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn btn-danger">Delete</button>
     </form>
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 
 <div class="split-grid">
@@ -23,7 +24,7 @@
     <h2 style="margin-top:0; font-size:1.05rem;">Core Details</h2>
     <table>
       <tr><th>Status</th><td>{{ modality.status }}</td></tr>
-      <tr><th>Primary IP</th><td class="mono">{{ modality.ip_address or '—' }}</td></tr>
+      <tr><th>Primary IP</th><td class="mono">{{ modality.ip_address or '—' }}{% if modality.ip_address %} <button type="button" class="btn btn-sm copy-btn" onclick="copyText('{{ modality.ip_address }}', this)">Copy</button>{% endif %}</td></tr>
       <tr><th>Manufacturer</th><td>{{ modality.manufacturer or '—' }}</td></tr>
       <tr><th>Model</th><td>{{ modality.model or '—' }}</td></tr>
       <tr><th>Location</th><td>{{ modality.location or '—' }}</td></tr>
@@ -92,6 +93,7 @@
         <tr>
           <td class="mono">
             <strong>{{ ae.ae_title }}</strong>
+            <button type="button" class="btn btn-sm copy-btn" onclick="copyText('{{ ae.ae_title }}', this)">Copy</button>
             {% if ae.id in ae_warnings %}
               <div class="small" style="color:var(--warn);">{{ ae_warnings[ae.id]|join(' ') }}</div>
             {% endif %}
@@ -225,7 +227,13 @@
         <td class="small muted">{{ log.timestamp }}</td>
         <td>{{ log.editor_label }}</td>
         <td><span class="badge">{{ log.action }}</span></td>
-        <td class="mono small">{{ log.changes_json }}</td>
+        <td class="mono small">
+          {% for line in log.changes | format_audit_changes %}
+            <div>{{ line }}</div>
+          {% else %}
+            {{ log.changes_json }}
+          {% endfor %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

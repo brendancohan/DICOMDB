@@ -1,7 +1,9 @@
+import csv
+import io
 import sqlite3
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from app.deps import base_context, build_pagination, build_sort_url, get_db, require_user, templates
 from app.models import count_audit_logs, list_audit_logs
@@ -83,4 +85,48 @@ def audit_page(
                 default_dir=default_dir,
             ),
         ),
+    )
+
+
+@router.get("/audit/export")
+def export_audit_csv(
+    entity_type: str = "",
+    entity_id: str = "",
+    action: str = "",
+    q: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    parsed_entity_id = int(entity_id.strip()) if entity_id.strip().isdigit() else None
+    logs = list_audit_logs(
+        conn,
+        entity_type=entity_type,
+        action=action,
+        q=q,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=10000,
+        offset=0,
+        entity_id=parsed_entity_id,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Timestamp", "User", "Entity Type", "Entity ID", "Entity Name", "Action", "Changes"])
+    for log in logs:
+        writer.writerow(
+            [
+                log["timestamp"],
+                log["editor_label"],
+                log["entity_type"],
+                log["entity_id"] or "",
+                log["entity_name"],
+                log["action"],
+                log["changes_json"],
+            ]
+        )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="dicomdb_audit_log.csv"'},
     )

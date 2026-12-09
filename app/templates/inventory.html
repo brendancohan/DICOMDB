@@ -15,6 +15,13 @@
 {% endif %}
 
 <div class="card">
+  <div class="quick-pills no-print">
+    <a href="/" class="btn btn-sm {% if not filters.status and not filters.connectivity and not filters.q and not filters.modality_type and not filters.location and not filters.destination_id %}btn-primary{% endif %}">All</a>
+    <a href="/?status=Active" class="btn btn-sm {% if filters.status == 'Active' %}btn-primary{% endif %}">Active</a>
+    <a href="/?status=Maintenance" class="btn btn-sm {% if filters.status == 'Maintenance' %}btn-primary{% endif %}">Maintenance</a>
+    <a href="/?status=Decommissioned" class="btn btn-sm {% if filters.status == 'Decommissioned' %}btn-primary{% endif %}">Decommissioned</a>
+    <a href="/?connectivity=fail" class="btn btn-sm {% if filters.connectivity == 'fail' %}btn-primary{% endif %}">Failed C-ECHO</a>
+  </div>
   <form method="get" action="/" class="form-grid" style="align-items:end;">
     <div class="field">
       <label for="q">Search (Name, AE Title, IP, Custom Fields)</label>

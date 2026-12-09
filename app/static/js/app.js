@@ -213,3 +213,60 @@ function addRouteRow() {
     });
   }
 })();
+
+(function () {
+  const btn = document.getElementById("theme-toggle-btn");
+  if (!btn) return;
+  const syncLabel = () => {
+    btn.textContent = document.documentElement.dataset.theme === "dark" ? "Light" : "Dark";
+  };
+  syncLabel();
+  btn.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("dicomdb_theme", next);
+    syncLabel();
+  });
+})();
+
+function copyText(text, btn) {
+  const done = () => {
+    if (!btn) return;
+    const orig = btn.textContent;
+    btn.textContent = "Copied";
+    setTimeout(() => {
+      btn.textContent = orig;
+    }, 1200);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => {});
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+    done();
+  } finally {
+    ta.remove();
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  const target = e.target;
+  const tag = target && target.tagName ? target.tagName.toLowerCase() : "";
+  if (e.key === "/" && tag !== "input" && tag !== "textarea" && tag !== "select") {
+    const search = document.getElementById("q") || document.getElementById("dest-q");
+    if (search) {
+      e.preventDefault();
+      search.focus();
+      search.select();
+    }
+  } else if (e.key === "Escape" && (target.id === "q" || target.id === "dest-q")) {
+    target.blur();
+  }
+});

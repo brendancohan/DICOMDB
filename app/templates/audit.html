@@ -8,6 +8,7 @@
       <span class="small muted" style="font-weight:400;">Filtered to ID #{{ entity_id }}</span>
     {% endif %}
   </h1>
+  <a href="/audit/export?q={{ q|urlencode }}&amp;entity_type={{ entity_type|urlencode }}&amp;entity_id={{ entity_id if entity_id is not none else '' }}&amp;action={{ action|urlencode }}&amp;sort_by={{ sort_by|urlencode }}&amp;sort_dir={{ sort_dir|urlencode }}" class="btn btn-sm">Export CSV</a>
 </div>
 
 <div class="card">
@@ -68,7 +69,13 @@
         <td><strong>{{ log.editor_label }}</strong></td>
         <td>{{ log.entity_type }}: <strong>{{ log.entity_name }}</strong></td>
         <td><span class="badge">{{ log.action }}</span></td>
-        <td class="mono small">{{ log.changes_json }}</td>
+        <td class="mono small">
+          {% for line in log.changes | format_audit_changes %}
+            <div>{{ line }}</div>
+          {% else %}
+            {{ log.changes_json }}
+          {% endfor %}
+        </td>
       </tr>
       {% else %}
       <tr><td colspan="5" class="muted">No audit entries found.</td></tr>

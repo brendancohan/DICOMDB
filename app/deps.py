@@ -1,4 +1,5 @@
 import hmac
+import json
 import math
 import sqlite3
 from collections.abc import Generator
@@ -29,6 +30,30 @@ from app.dicom_utils import find_conflicts
 
 BASE_APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_APP_DIR / "templates"))
+
+
+def format_audit_changes(changes: Any) -> list[str]:
+    """Format an audit_log changes dict into human-readable lines."""
+    if isinstance(changes, str):
+        try:
+            changes = json.loads(changes)
+        except json.JSONDecodeError:
+            return [changes] if changes else []
+    if not isinstance(changes, dict):
+        return [str(changes)] if changes else []
+    lines: list[str] = []
+    for k, v in changes.items():
+        if isinstance(v, dict) and "old" in v and "new" in v:
+            lines.append(f"{k}: {v['old']!s} -> {v['new']!s}")
+        elif isinstance(v, dict):
+            inner = ", ".join(f"{ik}={iv}" for ik, iv in v.items())
+            lines.append(f"{k}: {inner}")
+        else:
+            lines.append(f"{k}: {v}")
+    return lines
+
+
+templates.env.filters["format_audit_changes"] = format_audit_changes
 
 
 class RedirectToLogin(Exception):
