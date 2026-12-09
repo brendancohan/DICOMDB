@@ -53,6 +53,7 @@ def test_prometheus_and_json_metrics(
         forwarded_allow_ips=cur.forwarded_allow_ips,
         metrics_token="secret-metrics-token",
     )
+    monkeypatch.setattr("app.config.settings", new_settings)
     monkeypatch.setattr("app.main.settings", new_settings)
 
     prom = client.get("/metrics", headers={"Authorization": "Bearer secret-metrics-token"})

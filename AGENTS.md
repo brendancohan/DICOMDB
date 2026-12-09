@@ -19,7 +19,7 @@
 - `app/` — Core backend: `config.py`, `database.py` (SQLite WAL schema), `auth.py` (`scrypt` + signed session cookie, CSRF, rate limiting, `admin`/`editor`/`viewer` roles + `pacsadmin` break-glass account), `oidc.py` (stdlib PKCE SSO client), `scheduler.py` (background `C-ECHO` monitor), `models.py` (CRUD, dynamic fields, attachments, audit diffs, metrics), `dicom_utils.py`, `docx_importer.py`, `xlsx_importer.py`, `config_sheet_importer.py`, `backup_utils.py` (DB + `.zip` redundant backups), `exports.py` (CSV, `.xlsx`, config sheets), `deps.py`, `main.py` (security headers, `/metrics`, `/api/metrics`).
 - `app/routes/` — FastAPI routers (`auth_routes.py`, `modality_routes.py`, `field_routes.py`, `destination_routes.py`, `conflict_routes.py`, `audit_routes.py`, `import_routes.py`, `export_routes.py`, `backup_routes.py`).
 - `app/templates/` & `app/static/` — Jinja2 HTML templates and local-only `app.css` / `app.js`.
-- `scripts/` — Linux & Windows Server helpers (`setup_linux.sh`, `install_linux_service.sh`, `setup_windows.ps1`, `install_windows_service.ps1`, `set_password.py`, `backup_db.py`, `backup_db.ps1`).
+- `scripts/` — Linux & Windows Server helpers (`setup_linux.sh`, `install_linux_service.sh`, `setup_windows.ps1`, `install_windows_service.ps1`, `set_password.py`, `configure_env.py`, `backup_db.py`, `backup_db.ps1`).
 - `tests/` — Pytest suite using isolated temporary SQLite databases (`conftest.py`).
 - `TODO.md` — Tracked backlog of planned features, security hardening, and future work (including Identity Provider integration).
 

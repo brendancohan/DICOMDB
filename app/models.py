@@ -57,6 +57,75 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.commit()
 
 
+def _get_setting_opt(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return str(row["value"]) if row else None
+
+
+def _parse_bool_str(raw: str) -> bool:
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_csv_str(raw: str) -> tuple[str, ...]:
+    return tuple(
+        part.strip()
+        for part in raw.replace("\r", "\n").replace("\n", ",").split(",")
+        if part.strip()
+    )
+
+
+def get_effective_backup_dirs(conn: sqlite3.Connection) -> list[str]:
+    import app.config as app_config
+
+    raw = _get_setting_opt(conn, "backup_dirs")
+    if raw is not None:
+        parsed = list(_parse_csv_str(raw))
+        return parsed or ["backups"]
+    return list(app_config.settings.backup_dirs)
+
+
+def get_effective_backup_keep_days(conn: sqlite3.Connection) -> int:
+    import app.config as app_config
+
+    raw = _get_setting_opt(conn, "backup_keep_days")
+    if raw is not None and raw.strip().isdigit():
+        return max(0, int(raw.strip()))
+    return app_config.settings.backup_keep_days
+
+
+def get_effective_metrics_token(conn: sqlite3.Connection) -> str:
+    import app.config as app_config
+
+    raw = _get_setting_opt(conn, "metrics_token")
+    if raw is not None:
+        return raw
+    return app_config.settings.metrics_token
+
+
+def get_effective_oidc_config(conn: sqlite3.Connection) -> dict[str, Any]:
+    import app.config as app_config
+
+    s = app_config.settings
+    db_enabled = _get_setting_opt(conn, "oidc_enabled")
+    db_local = _get_setting_opt(conn, "local_login_enabled")
+    return {
+        "oidc_enabled": _parse_bool_str(db_enabled) if db_enabled is not None else s.oidc_enabled,
+        "oidc_provider_name": _get_setting_opt(conn, "oidc_provider_name") or s.oidc_provider_name,
+        "oidc_issuer": (_get_setting_opt(conn, "oidc_issuer") if _get_setting_opt(conn, "oidc_issuer") is not None else s.oidc_issuer) or "",
+        "oidc_client_id": (_get_setting_opt(conn, "oidc_client_id") if _get_setting_opt(conn, "oidc_client_id") is not None else s.oidc_client_id) or "",
+        "oidc_client_secret": (_get_setting_opt(conn, "oidc_client_secret") if _get_setting_opt(conn, "oidc_client_secret") is not None else s.oidc_client_secret) or "",
+        "oidc_redirect_uri": (_get_setting_opt(conn, "oidc_redirect_uri") if _get_setting_opt(conn, "oidc_redirect_uri") is not None else s.oidc_redirect_uri) or "",
+        "oidc_scopes": _get_setting_opt(conn, "oidc_scopes") or s.oidc_scopes,
+        "oidc_username_claim": _get_setting_opt(conn, "oidc_username_claim") or s.oidc_username_claim,
+        "oidc_groups_claim": _get_setting_opt(conn, "oidc_groups_claim") or s.oidc_groups_claim,
+        "oidc_admin_groups": _parse_csv_str(_get_setting_opt(conn, "oidc_admin_groups") or "") if _get_setting_opt(conn, "oidc_admin_groups") is not None else s.oidc_admin_groups,
+        "oidc_editor_groups": _parse_csv_str(_get_setting_opt(conn, "oidc_editor_groups") or "") if _get_setting_opt(conn, "oidc_editor_groups") is not None else s.oidc_editor_groups,
+        "oidc_viewer_groups": _parse_csv_str(_get_setting_opt(conn, "oidc_viewer_groups") or "") if _get_setting_opt(conn, "oidc_viewer_groups") is not None else s.oidc_viewer_groups,
+        "oidc_allowed_groups": _parse_csv_str(_get_setting_opt(conn, "oidc_allowed_groups") or "") if _get_setting_opt(conn, "oidc_allowed_groups") is not None else s.oidc_allowed_groups,
+        "local_login_enabled": _parse_bool_str(db_local) if db_local is not None else s.local_login_enabled,
+    }
+
+
 def record_audit(
     conn: sqlite3.Connection,
     entity_type: str,

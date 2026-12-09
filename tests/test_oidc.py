@@ -118,7 +118,7 @@ def test_oidc_pkce_flow_standard_and_admin_role_sync(
     # 2. Mock token exchange for standard OIDC user
     monkeypatch.setattr(
         "app.routes.auth_routes.exchange_code_for_tokens",
-        lambda disc, code, redir, verifier: {
+        lambda *args, **kwargs: {
             "id_token": _make_id_token(
                 {
                     "iss": "https://login.example.com/tenant/v2.0",
@@ -158,7 +158,7 @@ def test_oidc_pkce_flow_standard_and_admin_role_sync(
     qs2 = parse_qs(urlparse(start2.headers["location"]).query)
     monkeypatch.setattr(
         "app.routes.auth_routes.exchange_code_for_tokens",
-        lambda disc, code, redir, verifier: {
+        lambda *args, **kwargs: {
             "id_token": _make_id_token(
                 {
                     "iss": "https://login.example.com/tenant/v2.0",
@@ -208,7 +208,7 @@ def test_oidc_allowed_groups_and_invalid_state(
     qs = parse_qs(urlparse(start.headers["location"]).query)
     monkeypatch.setattr(
         "app.routes.auth_routes.exchange_code_for_tokens",
-        lambda disc, code, redir, verifier: {
+        lambda *args, **kwargs: {
             "id_token": _make_id_token(
                 {
                     "iss": "https://login.example.com/tenant/v2.0",

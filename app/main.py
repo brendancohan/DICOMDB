@@ -14,7 +14,7 @@ from app.auth import ensure_default_password, get_active_user, get_security_warn
 from app.config import settings
 from app.database import get_connection, init_db
 from app.deps import RedirectToLogin, verify_csrf
-from app.models import collect_metrics
+from app.models import collect_metrics, get_effective_metrics_token
 from app.routes import (
     audit_routes,
     auth_routes,
@@ -106,12 +106,13 @@ def health_check() -> dict[str, str]:
 
 
 def _authorize_metrics(request: Request, conn: object) -> None:
-    if settings.metrics_token:
+    token = get_effective_metrics_token(conn)  # type: ignore[arg-type]
+    if token:
         auth = request.headers.get("authorization", "")
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         query_tok = request.query_params.get("token", "")
         candidate = bearer or query_tok
-        if candidate and hmac.compare_digest(candidate, settings.metrics_token):
+        if candidate and hmac.compare_digest(candidate, token):
             return
     if get_active_user(conn, request):  # type: ignore[arg-type]
         return

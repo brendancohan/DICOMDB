@@ -7,6 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.backup_utils import run_redundant_backup
 from app.config import settings
+from app.database import get_connection
+from app.models import get_effective_backup_dirs, get_effective_backup_keep_days
 
 
 def main() -> None:
@@ -23,7 +25,7 @@ def main() -> None:
     parser.add_argument(
         "--keep-days",
         type=int,
-        default=settings.backup_keep_days,
+        default=None,
         help="Delete backups older than N days (0 = keep forever)",
     )
     args = parser.parse_args()
@@ -33,8 +35,17 @@ def main() -> None:
         print(f"Error: database not found at {src_path}", file=sys.stderr)
         sys.exit(1)
 
-    dirs = args.backup_dirs if args.backup_dirs else list(settings.backup_dirs)
-    results = run_redundant_backup(str(src_path), dirs, keep_days=args.keep_days)
+    conn = get_connection(str(src_path))
+    try:
+        dirs = args.backup_dirs if args.backup_dirs else get_effective_backup_dirs(conn)
+        keep_days = (
+            args.keep_days
+            if args.keep_days is not None
+            else get_effective_backup_keep_days(conn)
+        )
+    finally:
+        conn.close()
+    results = run_redundant_backup(str(src_path), dirs, keep_days=keep_days)
     ok_count = 0
     for r in results:
         if r["ok"]:

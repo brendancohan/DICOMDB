@@ -37,6 +37,10 @@ from app.models import (
     create_user,
     delete_modality_type,
     delete_user,
+    get_effective_backup_dirs,
+    get_effective_backup_keep_days,
+    get_effective_metrics_token,
+    get_effective_oidc_config,
     get_setting,
     list_modality_type_records,
     list_users,
@@ -66,7 +70,10 @@ def _backup_context(
         conn,
         active_nav="backup",
         safety_backups=list_safety_backups(settings.db_path) if admin else [],
-        backup_dirs=list(settings.backup_dirs) if admin else [],
+        backup_dirs=get_effective_backup_dirs(conn) if admin else [],
+        backup_keep_days=get_effective_backup_keep_days(conn) if admin else 30,
+        has_metrics_token=bool(get_effective_metrics_token(conn)) if admin else False,
+        oidc_cfg=get_effective_oidc_config(conn) if admin else {},
         has_custom_config_template=get_config_sheet_template_path(settings.db_path).is_file(),
         default_calling_aet=get_setting(conn, "calling_aet", settings.calling_aet),
         echo_schedule_minutes=get_setting(
@@ -118,7 +125,9 @@ def run_redundant_backup_now(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     results = run_redundant_backup(
-        settings.db_path, settings.backup_dirs, keep_days=settings.backup_keep_days
+        settings.db_path,
+        get_effective_backup_dirs(conn),
+        keep_days=get_effective_backup_keep_days(conn),
     )
     ok_dirs = [r["dir"] for r in results if r["ok"]]
     fail_msgs = [f"{r['dir']} ({r['error']})" for r in results if not r["ok"]]
@@ -563,4 +572,126 @@ def delete_config_sheet_template(
         request,
         "backup.html",
         _backup_context(request, conn, message="Reverted to built-in configuration sheet template."),
+    )
+
+
+@router.post("/backup/backup-config", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def save_backup_config(
+    request: Request,
+    backup_dirs: str = Form("backups"),
+    backup_keep_days: str = Form("30"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    dirs = [d.strip() for d in backup_dirs.replace("\r", "\n").replace("\n", ",").split(",") if d.strip()] or ["backups"]
+    keep_days = max(0, int(backup_keep_days.strip())) if backup_keep_days.strip().isdigit() else 30
+    set_setting(conn, "backup_dirs", ", ".join(dirs))
+    set_setting(conn, "backup_keep_days", str(keep_days))
+    record_audit(
+        conn,
+        "settings",
+        None,
+        "backup_config",
+        "update",
+        get_editor_label(request),
+        {"backup_dirs": dirs, "backup_keep_days": keep_days},
+    )
+    conn.commit()
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message="Backup destinations and retention updated."),
+    )
+
+
+@router.post("/backup/metrics-config", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def save_metrics_config(
+    request: Request,
+    metrics_token: str = Form(""),
+    clear_token: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    if clear_token:
+        set_setting(conn, "metrics_token", "")
+        msg = "Metrics bearer token cleared (metrics now require an authenticated session)."
+    elif metrics_token.strip():
+        set_setting(conn, "metrics_token", metrics_token.strip())
+        msg = "Metrics bearer token updated."
+    else:
+        msg = "Metrics bearer token unchanged."
+    record_audit(
+        conn,
+        "settings",
+        None,
+        "metrics_token",
+        "update",
+        get_editor_label(request),
+        {"cleared": bool(clear_token), "updated": bool(metrics_token.strip() and not clear_token)},
+    )
+    conn.commit()
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message=msg),
+    )
+
+
+@router.post("/backup/oidc-config", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def save_oidc_config(
+    request: Request,
+    oidc_enabled: str = Form(""),
+    oidc_provider_name: str = Form("Single Sign-On"),
+    oidc_issuer: str = Form(""),
+    oidc_client_id: str = Form(""),
+    oidc_client_secret: str = Form(""),
+    clear_client_secret: str = Form(""),
+    oidc_redirect_uri: str = Form(""),
+    oidc_scopes: str = Form("openid profile email"),
+    oidc_username_claim: str = Form("preferred_username"),
+    oidc_groups_claim: str = Form("groups"),
+    oidc_admin_groups: str = Form(""),
+    oidc_editor_groups: str = Form(""),
+    oidc_viewer_groups: str = Form(""),
+    oidc_allowed_groups: str = Form(""),
+    local_login_enabled: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse:
+    from app.oidc import clear_discovery_cache
+
+    set_setting(conn, "oidc_enabled", "true" if oidc_enabled else "false")
+    set_setting(conn, "oidc_provider_name", oidc_provider_name.strip() or "Single Sign-On")
+    set_setting(conn, "oidc_issuer", oidc_issuer.strip())
+    set_setting(conn, "oidc_client_id", oidc_client_id.strip())
+    if clear_client_secret:
+        set_setting(conn, "oidc_client_secret", "")
+    elif oidc_client_secret.strip():
+        set_setting(conn, "oidc_client_secret", oidc_client_secret.strip())
+    set_setting(conn, "oidc_redirect_uri", oidc_redirect_uri.strip())
+    set_setting(conn, "oidc_scopes", oidc_scopes.strip() or "openid profile email")
+    set_setting(conn, "oidc_username_claim", oidc_username_claim.strip() or "preferred_username")
+    set_setting(conn, "oidc_groups_claim", oidc_groups_claim.strip() or "groups")
+    set_setting(conn, "oidc_admin_groups", oidc_admin_groups.strip())
+    set_setting(conn, "oidc_editor_groups", oidc_editor_groups.strip())
+    set_setting(conn, "oidc_viewer_groups", oidc_viewer_groups.strip())
+    set_setting(conn, "oidc_allowed_groups", oidc_allowed_groups.strip())
+    set_setting(conn, "local_login_enabled", "true" if local_login_enabled else "false")
+    clear_discovery_cache()
+
+    record_audit(
+        conn,
+        "settings",
+        None,
+        "oidc_config",
+        "update",
+        get_editor_label(request),
+        {
+            "oidc_enabled": bool(oidc_enabled),
+            "oidc_issuer": oidc_issuer.strip(),
+            "local_login_enabled": bool(local_login_enabled),
+        },
+    )
+    conn.commit()
+    return templates.TemplateResponse(
+        request,
+        "backup.html",
+        _backup_context(request, conn, message="OIDC Single Sign-On settings saved."),
     )

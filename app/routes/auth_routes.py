@@ -21,7 +21,7 @@ from app.auth import (
 )
 from app.config import settings
 from app.deps import get_db, templates
-from app.models import provision_oidc_user
+from app.models import get_effective_oidc_config, provision_oidc_user
 from app.oidc import (
     OIDC_STATE_COOKIE_NAME,
     OIDC_STATE_MAX_AGE,
@@ -48,14 +48,21 @@ def _get_or_create_login_csrf(request: Request) -> str:
     return create_anon_csrf_token()
 
 
-def _login_context(csrf_token: str, error: str = "", force_local: bool = False) -> dict:
-    show_local = settings.local_login_enabled or not settings.oidc_enabled or force_local
+def _login_context(
+    csrf_token: str,
+    oidc_cfg: dict,
+    error: str = "",
+    force_local: bool = False,
+) -> dict:
+    oidc_enabled = bool(oidc_cfg["oidc_enabled"])
+    local_enabled = bool(oidc_cfg["local_login_enabled"])
+    show_local = local_enabled or not oidc_enabled or force_local
     return {
         "error": error,
         "csrf_token": csrf_token,
-        "oidc_enabled": settings.oidc_enabled,
-        "oidc_provider_name": settings.oidc_provider_name,
-        "local_login_enabled": settings.local_login_enabled,
+        "oidc_enabled": oidc_enabled,
+        "oidc_provider_name": str(oidc_cfg["oidc_provider_name"]),
+        "local_login_enabled": local_enabled,
         "show_local_form": show_local,
     }
 
@@ -69,10 +76,11 @@ def login_page(
     if get_active_user(conn, request):
         return RedirectResponse(url="/", status_code=303)
     csrf_token = _get_or_create_login_csrf(request)
+    oidc_cfg = get_effective_oidc_config(conn)
     resp = templates.TemplateResponse(
         request,
         "login.html",
-        _login_context(csrf_token, force_local=(local == "1")),
+        _login_context(csrf_token, oidc_cfg, force_local=(local == "1")),
     )
     resp.set_cookie(
         key=CSRF_COOKIE_NAME,
@@ -94,10 +102,11 @@ def login_submit(
 ) -> HTMLResponse | RedirectResponse:
     client_ip = get_client_ip(request)
     csrf_token = _get_or_create_login_csrf(request)
+    oidc_cfg = get_effective_oidc_config(conn)
 
     if (
-        settings.oidc_enabled
-        and not settings.local_login_enabled
+        oidc_cfg["oidc_enabled"]
+        and not oidc_cfg["local_login_enabled"]
         and not is_breakglass_admin(username)
     ):
         return templates.TemplateResponse(
@@ -105,6 +114,7 @@ def login_submit(
             "login.html",
             _login_context(
                 csrf_token,
+                oidc_cfg,
                 error="Local password login is disabled. Please sign in with SSO.",
                 force_local=True,
             ),
@@ -118,6 +128,7 @@ def login_submit(
             "login.html",
             _login_context(
                 csrf_token,
+                oidc_cfg,
                 error=f"Too many failed login attempts. Please try again in {retry_after} seconds.",
                 force_local=True,
             ),
@@ -134,6 +145,7 @@ def login_submit(
                 "login.html",
                 _login_context(
                     csrf_token,
+                    oidc_cfg,
                     error=f"Too many failed login attempts. Please try again in {locked_for} seconds.",
                     force_local=True,
                 ),
@@ -145,6 +157,7 @@ def login_submit(
             "login.html",
             _login_context(
                 csrf_token,
+                oidc_cfg,
                 error="Invalid username or password.",
                 force_local=True,
             ),
@@ -174,31 +187,35 @@ def logout() -> RedirectResponse:
 
 
 @router.get("/auth/oidc/login", response_class=HTMLResponse, response_model=None)
-async def oidc_login(request: Request) -> HTMLResponse | RedirectResponse:
+async def oidc_login(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HTMLResponse | RedirectResponse:
     csrf_token = _get_or_create_login_csrf(request)
-    if not settings.oidc_enabled or not settings.oidc_issuer or not settings.oidc_client_id:
+    oidc_cfg = get_effective_oidc_config(conn)
+    if not oidc_cfg["oidc_enabled"] or not oidc_cfg["oidc_issuer"] or not oidc_cfg["oidc_client_id"]:
         return templates.TemplateResponse(
             request,
             "login.html",
-            _login_context(csrf_token, error="OIDC Single Sign-On is not configured."),
+            _login_context(csrf_token, oidc_cfg, error="OIDC Single Sign-On is not configured."),
             status_code=400,
         )
     try:
-        discovery = await asyncio.to_thread(fetch_discovery, settings.oidc_issuer)
+        discovery = await asyncio.to_thread(fetch_discovery, str(oidc_cfg["oidc_issuer"]))
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         code_verifier, code_challenge = generate_pkce_pair()
-        redirect_uri = settings.oidc_redirect_uri.strip() or str(
+        redirect_uri = str(oidc_cfg["oidc_redirect_uri"]).strip() or str(
             request.url_for("oidc_callback")
         )
         auth_url = build_authorization_url(
-            discovery, redirect_uri, state, nonce, code_challenge
+            discovery, redirect_uri, state, nonce, code_challenge, oidc_cfg=oidc_cfg
         )
     except OIDCError as exc:
         return templates.TemplateResponse(
             request,
             "login.html",
-            _login_context(csrf_token, error=str(exc)),
+            _login_context(csrf_token, oidc_cfg, error=str(exc)),
             status_code=502,
         )
 
@@ -224,10 +241,11 @@ async def oidc_callback(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     csrf_token = _get_or_create_login_csrf(request)
+    oidc_cfg = get_effective_oidc_config(conn)
     if error:
         msg = f"SSO sign-in failed: {error_description or error}"
         return templates.TemplateResponse(
-            request, "login.html", _login_context(csrf_token, error=msg), status_code=401
+            request, "login.html", _login_context(csrf_token, oidc_cfg, error=msg), status_code=401
         )
 
     state_data = read_oidc_state_cookie(request.cookies.get(OIDC_STATE_COOKIE_NAME, ""))
@@ -240,29 +258,31 @@ async def oidc_callback(
         return templates.TemplateResponse(
             request,
             "login.html",
-            _login_context(csrf_token, error="Invalid or expired SSO state. Please try again."),
+            _login_context(csrf_token, oidc_cfg, error="Invalid or expired SSO state. Please try again."),
             status_code=400,
         )
 
     try:
-        discovery = await asyncio.to_thread(fetch_discovery, settings.oidc_issuer)
+        discovery = await asyncio.to_thread(fetch_discovery, str(oidc_cfg["oidc_issuer"]))
         tokens = await asyncio.to_thread(
             exchange_code_for_tokens,
             discovery,
             code,
             state_data["redirect_uri"],
             state_data["code_verifier"],
+            10.0,
+            oidc_cfg,
         )
         claims = decode_jwt_payload(str(tokens["id_token"]))
         validate_id_token_claims(
             claims,
-            expected_issuer=settings.oidc_issuer,
-            expected_client_id=settings.oidc_client_id,
+            expected_issuer=str(oidc_cfg["oidc_issuer"]),
+            expected_client_id=str(oidc_cfg["oidc_client_id"]),
             expected_nonce=state_data["nonce"],
         )
         access_token = str(tokens.get("access_token") or "")
         userinfo = await asyncio.to_thread(fetch_userinfo, discovery, access_token)
-        identity = extract_oidc_identity(claims, userinfo)
+        identity = extract_oidc_identity(claims, userinfo, oidc_cfg=oidc_cfg)
         user = provision_oidc_user(
             conn,
             subject=identity["sub"],
@@ -273,11 +293,11 @@ async def oidc_callback(
     except OIDCError as exc:
         status = 403 if "not authorized" in str(exc).lower() else 401
         return templates.TemplateResponse(
-            request, "login.html", _login_context(csrf_token, error=str(exc)), status_code=status
+            request, "login.html", _login_context(csrf_token, oidc_cfg, error=str(exc)), status_code=status
         )
     except ValueError as exc:
         return templates.TemplateResponse(
-            request, "login.html", _login_context(csrf_token, error=str(exc)), status_code=403
+            request, "login.html", _login_context(csrf_token, oidc_cfg, error=str(exc)), status_code=403
         )
 
     token = create_session_token(user["username"])

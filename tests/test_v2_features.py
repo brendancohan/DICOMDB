@@ -170,7 +170,7 @@ def test_oidc_viewer_group_mapping(
     )
     monkeypatch.setattr(
         "app.routes.auth_routes.exchange_code_for_tokens",
-        lambda d, c, r, v: {"id_token": f"{header}.{payload}.sig"},
+        lambda *args, **kwargs: {"id_token": f"{header}.{payload}.sig"},
     )
     monkeypatch.setattr("app.routes.auth_routes.fetch_userinfo", lambda d, t: {})
     cb = client.get(

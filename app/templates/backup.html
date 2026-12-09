@@ -305,5 +305,123 @@
     </table>
   </div>
 </div>
+
+<div class="split-grid">
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Backup Destinations &amp; Retention (Admin Only)</h2>
+    <p class="small muted">Comma-separated local paths or mounted/UNC network shares.</p>
+    <form method="post" action="/backup/backup-config" class="form-grid" style="align-items:end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="backup_dirs">Backup Directories</label>
+        <input id="backup_dirs" name="backup_dirs" type="text" value="{{ backup_dirs|join(', ') }}" required>
+      </div>
+      <div class="field">
+        <label for="backup_keep_days">Retention (days, 0 = forever)</label>
+        <input id="backup_keep_days" name="backup_keep_days" type="number" min="0" value="{{ backup_keep_days }}" required>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary">Save Backup Config</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0; font-size:1.05rem;">Monitoring Metrics Token (Admin Only)</h2>
+    <p class="small muted">
+      Status: <strong>{{ 'Configured' if has_metrics_token else 'Not set (session auth required)' }}</strong>
+    </p>
+    <form method="post" action="/backup/metrics-config" class="form-grid" style="align-items:end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="metrics_token">Bearer Token</label>
+        <input id="metrics_token" name="metrics_token" type="password" placeholder="{{ 'Leave blank to keep existing' if has_metrics_token else 'Enter bearer token' }}">
+      </div>
+      <div class="field">
+        <label class="small flex" style="gap:0.35rem;">
+          <input type="checkbox" name="clear_token" value="1"> Clear token
+        </label>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary">Save Metrics Token</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card" id="oidc-settings">
+  <h2 style="margin-top:0; font-size:1.05rem;">OIDC Single Sign-On Settings (Admin Only)</h2>
+  <form method="post" action="/backup/oidc-config" class="form-grid" style="align-items:end;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label class="small flex" style="gap:0.35rem;">
+        <input type="checkbox" name="oidc_enabled" value="1" {% if oidc_cfg.oidc_enabled %}checked{% endif %}>
+        Enable OIDC SSO
+      </label>
+    </div>
+    <div class="field">
+      <label class="small flex" style="gap:0.35rem;">
+        <input type="checkbox" name="local_login_enabled" value="1" {% if oidc_cfg.local_login_enabled %}checked{% endif %}>
+        Allow local password login
+      </label>
+    </div>
+    <div class="field">
+      <label for="oidc_provider_name">Provider Name</label>
+      <input id="oidc_provider_name" name="oidc_provider_name" type="text" value="{{ oidc_cfg.oidc_provider_name }}">
+    </div>
+    <div class="field">
+      <label for="oidc_issuer">Issuer URL</label>
+      <input id="oidc_issuer" name="oidc_issuer" type="text" value="{{ oidc_cfg.oidc_issuer }}" placeholder="https://login.microsoftonline.com/<TENANT>/v2.0">
+    </div>
+    <div class="field">
+      <label for="oidc_client_id">Client ID</label>
+      <input id="oidc_client_id" name="oidc_client_id" type="text" value="{{ oidc_cfg.oidc_client_id }}">
+    </div>
+    <div class="field">
+      <label for="oidc_client_secret">Client Secret</label>
+      <input id="oidc_client_secret" name="oidc_client_secret" type="password" placeholder="{{ 'Configured — leave blank to keep' if oidc_cfg.oidc_client_secret else 'Optional for public PKCE' }}">
+    </div>
+    <div class="field">
+      <label for="oidc_redirect_uri">Redirect URI (optional)</label>
+      <input id="oidc_redirect_uri" name="oidc_redirect_uri" type="text" value="{{ oidc_cfg.oidc_redirect_uri }}">
+    </div>
+    <div class="field">
+      <label for="oidc_scopes">Scopes</label>
+      <input id="oidc_scopes" name="oidc_scopes" type="text" value="{{ oidc_cfg.oidc_scopes }}">
+    </div>
+    <div class="field">
+      <label for="oidc_username_claim">Username Claim</label>
+      <input id="oidc_username_claim" name="oidc_username_claim" type="text" value="{{ oidc_cfg.oidc_username_claim }}">
+    </div>
+    <div class="field">
+      <label for="oidc_groups_claim">Groups Claim</label>
+      <input id="oidc_groups_claim" name="oidc_groups_claim" type="text" value="{{ oidc_cfg.oidc_groups_claim }}">
+    </div>
+    <div class="field">
+      <label for="oidc_admin_groups">Admin Groups (comma-separated)</label>
+      <input id="oidc_admin_groups" name="oidc_admin_groups" type="text" value="{{ oidc_cfg.oidc_admin_groups|join(', ') }}">
+    </div>
+    <div class="field">
+      <label for="oidc_editor_groups">Editor Groups (comma-separated)</label>
+      <input id="oidc_editor_groups" name="oidc_editor_groups" type="text" value="{{ oidc_cfg.oidc_editor_groups|join(', ') }}">
+    </div>
+    <div class="field">
+      <label for="oidc_viewer_groups">Viewer Groups (comma-separated)</label>
+      <input id="oidc_viewer_groups" name="oidc_viewer_groups" type="text" value="{{ oidc_cfg.oidc_viewer_groups|join(', ') }}">
+    </div>
+    <div class="field">
+      <label for="oidc_allowed_groups">Allowed Groups Gate (optional)</label>
+      <input id="oidc_allowed_groups" name="oidc_allowed_groups" type="text" value="{{ oidc_cfg.oidc_allowed_groups|join(', ') }}">
+    </div>
+    <div class="field">
+      <label class="small flex" style="gap:0.35rem;">
+        <input type="checkbox" name="clear_client_secret" value="1"> Clear client secret
+      </label>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">Save OIDC Settings</button>
+    </div>
+  </form>
+</div>
 {% endif %}
 {% endblock %}

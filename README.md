@@ -258,6 +258,8 @@ DICOMDB_LOCAL_LOGIN_ENABLED=true
 
 ## Configuration Reference (`.env`)
 
+Backup destinations/retention, the metrics bearer token, and OIDC SSO settings can all be configured either in `.env` or directly in **Admin / Backup** in the Web UI. Boot/server/TLS settings can be configured interactively or via CLI flags with `python scripts/configure_env.py` (e.g. `.venv/bin/python scripts/configure_env.py --generate-secret --cookie-secure true --proxy-headers true`).
+
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `DICOMDB_HOST` / `DICOMDB_PORT` | `0.0.0.0` / `8000` | Listen address and port |

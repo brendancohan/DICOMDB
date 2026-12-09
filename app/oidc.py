@@ -102,13 +102,16 @@ def build_authorization_url(
     state: str,
     nonce: str,
     code_challenge: str,
+    oidc_cfg: dict[str, Any] | None = None,
 ) -> str:
     auth_endpoint = _validate_http_url(str(discovery["authorization_endpoint"]))
+    client_id = str(oidc_cfg["oidc_client_id"]) if oidc_cfg else settings.oidc_client_id
+    scopes = str(oidc_cfg["oidc_scopes"]) if oidc_cfg else settings.oidc_scopes
     params = {
         "response_type": "code",
-        "client_id": settings.oidc_client_id,
+        "client_id": client_id,
         "redirect_uri": redirect_uri,
-        "scope": settings.oidc_scopes,
+        "scope": scopes,
         "state": state,
         "nonce": nonce,
         "code_challenge": code_challenge,
@@ -124,18 +127,21 @@ def exchange_code_for_tokens(
     redirect_uri: str,
     code_verifier: str,
     timeout: float = 10.0,
+    oidc_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Exchange an authorization code for tokens at the OIDC token endpoint."""
     token_endpoint = _validate_http_url(str(discovery["token_endpoint"]))
+    client_id = str(oidc_cfg["oidc_client_id"]) if oidc_cfg else settings.oidc_client_id
+    client_secret = str(oidc_cfg["oidc_client_secret"]) if oidc_cfg else settings.oidc_client_secret
     body: dict[str, str] = {
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": redirect_uri,
-        "client_id": settings.oidc_client_id,
+        "client_id": client_id,
         "code_verifier": code_verifier,
     }
-    if settings.oidc_client_secret:
-        body["client_secret"] = settings.oidc_client_secret
+    if client_secret:
+        body["client_secret"] = client_secret
 
     encoded = urllib.parse.urlencode(body).encode("utf-8")
     req = urllib.request.Request(  # noqa: S310
@@ -241,7 +247,9 @@ def _extract_groups(merged: dict[str, Any], claim_name: str) -> set[str]:
 
 
 def extract_oidc_identity(
-    claims: dict[str, Any], userinfo: dict[str, Any]
+    claims: dict[str, Any],
+    userinfo: dict[str, Any],
+    oidc_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Extract normalized identity, authorization, and admin role from OIDC claims."""
     merged: dict[str, Any] = {**userinfo, **claims}
@@ -249,9 +257,16 @@ def extract_oidc_identity(
     if not sub:
         raise OIDCError("OIDC identity is missing 'sub'.")
 
+    username_claim = str(oidc_cfg["oidc_username_claim"]) if oidc_cfg else settings.oidc_username_claim
+    groups_claim = str(oidc_cfg["oidc_groups_claim"]) if oidc_cfg else settings.oidc_groups_claim
+    allowed_groups = oidc_cfg["oidc_allowed_groups"] if oidc_cfg else settings.oidc_allowed_groups
+    admin_groups = oidc_cfg["oidc_admin_groups"] if oidc_cfg else settings.oidc_admin_groups
+    editor_groups = oidc_cfg["oidc_editor_groups"] if oidc_cfg else settings.oidc_editor_groups
+    viewer_groups = oidc_cfg["oidc_viewer_groups"] if oidc_cfg else settings.oidc_viewer_groups
+
     username = ""
     for key in (
-        settings.oidc_username_claim,
+        username_claim,
         "preferred_username",
         "upn",
         "email",
@@ -263,17 +278,17 @@ def extract_oidc_identity(
             username = val
             break
 
-    groups = _extract_groups(merged, settings.oidc_groups_claim)
+    groups = _extract_groups(merged, groups_claim)
     groups_lower = {g.lower() for g in groups}
 
-    if settings.oidc_allowed_groups:
-        allowed_lower = {g.lower() for g in settings.oidc_allowed_groups}
+    if allowed_groups:
+        allowed_lower = {g.lower() for g in allowed_groups}
         if not (groups_lower & allowed_lower):
             raise OIDCError("Your account is not authorized to access DicomDB.")
 
-    admin_lower = {g.lower() for g in settings.oidc_admin_groups}
-    editor_lower = {g.lower() for g in settings.oidc_editor_groups}
-    viewer_lower = {g.lower() for g in settings.oidc_viewer_groups}
+    admin_lower = {g.lower() for g in admin_groups}
+    editor_lower = {g.lower() for g in editor_groups}
+    viewer_lower = {g.lower() for g in viewer_groups}
 
     if admin_lower and (groups_lower & admin_lower):
         role = "admin"
