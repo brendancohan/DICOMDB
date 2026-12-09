@@ -6,7 +6,7 @@
     <h1>{{ modality.device_name }} <span class="badge badge-info">{{ modality.modality_type }}</span></h1>
     <div class="small muted">{{ modality.manufacturer }} {{ modality.model }} &bull; {{ modality.location or 'No location' }}</div>
   </div>
-  {% if not is_admin %}
+  {% if can_edit_inventory %}
   <div class="flex">
     <a href="/modalities/{{ modality.id }}/edit" class="btn btn-primary">Edit</a>
     <a href="/modalities/{{ modality.id }}/clone" class="btn">Clone</a>
@@ -103,14 +103,18 @@
           <td>
             {% if effective_ip and ae.port %}
               <button type="button" class="btn btn-sm" data-test-kind="tcp"
-                onclick="runConnectivityTest('/api/test-tcp', {host: '{{ effective_ip }}', port: {{ ae.port }}}, 'ae-res-{{ ae.id }}')">
+                onclick="runConnectivityTest('/api/test-tcp', {host: '{{ effective_ip }}', port: {{ ae.port }}, ae_title_id: {{ ae.id }}}, 'ae-res-{{ ae.id }}')">
                 TCP
               </button>
               <button type="button" class="btn btn-sm" data-test-kind="echo"
-                onclick="runEchoTest('{{ effective_ip }}', {{ ae.port }}, '{{ ae.ae_title }}', 'ae-res-{{ ae.id }}')">
+                onclick="runEchoTest('{{ effective_ip }}', {{ ae.port }}, '{{ ae.ae_title }}', 'ae-res-{{ ae.id }}', {{ ae.id }})">
                 C-ECHO
               </button>
-              <span id="ae-res-{{ ae.id }}" class="test-result"></span>
+              <span id="ae-res-{{ ae.id }}" class="test-result {% if ae.last_check_ok is not none %}{{ 'test-ok' if ae.last_check_ok else 'test-fail' }}{% endif %}">
+                {%- if ae.last_check_ok is not none -%}
+                  {{ ae.last_check_kind|upper }}: {{ ae.last_check_message }} ({{ ae.last_check_at }})
+                {%- endif -%}
+              </span>
             {% else %}
               <span class="muted small">Need IP &amp; Port</span>
             {% endif %}

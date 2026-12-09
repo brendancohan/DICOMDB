@@ -44,9 +44,27 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(dk, expected)
 
 
-def is_admin_user(username: str | None) -> bool:
-    """Return True if username is the sole administrator account (pacsadmin)."""
+def is_breakglass_admin(username: str | None) -> bool:
+    """Return True if username is the local break-glass administrator account (pacsadmin)."""
     return bool(username and username.strip().lower() == settings.username.strip().lower())
+
+
+def is_admin_user(username: str | None) -> bool:
+    """Return True if username is the sole local break-glass administrator account."""
+    return is_breakglass_admin(username)
+
+
+def is_user_admin(conn: sqlite3.Connection, username: str | None) -> bool:
+    """Return True if username is break-glass admin or an active admin user in the DB."""
+    if not username:
+        return False
+    if is_breakglass_admin(username):
+        return True
+    row = conn.execute(
+        "SELECT is_admin FROM users WHERE username = ? COLLATE NOCASE AND is_active = 1",
+        (username.strip(),),
+    ).fetchone()
+    return bool(row and row["is_admin"])
 
 
 def ensure_default_password(conn: sqlite3.Connection) -> None:
@@ -93,10 +111,11 @@ def authenticate_user(
 ) -> dict[str, Any] | None:
     """Verify username and password against active local user accounts."""
     row = conn.execute(
-        "SELECT id, username, password_hash, is_admin, is_active FROM users WHERE username = ? COLLATE NOCASE",
+        "SELECT id, username, password_hash, is_admin, is_active, auth_provider "
+        "FROM users WHERE username = ? COLLATE NOCASE",
         (username.strip(),),
     ).fetchone()
-    if row is None or not row["is_active"]:
+    if row is None or not row["is_active"] or row["auth_provider"] != "local":
         return None
     if not verify_password(password, row["password_hash"]):
         return None

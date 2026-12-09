@@ -209,6 +209,26 @@ For **one-device-per-file** SharePoint config spreadsheets (AIS vertical config 
 
 ---
 
+## OIDC Single Sign-On (Microsoft Entra ID / Okta / Authentik / Keycloak)
+
+DicomDB supports OIDC **Authorization Code Flow + PKCE (S256)** using Python stdlib (no extra runtime dependencies). Configure it in `.env`:
+
+```env
+DICOMDB_OIDC_ENABLED=true
+DICOMDB_OIDC_PROVIDER_NAME=Microsoft Entra ID
+DICOMDB_OIDC_ISSUER=https://login.microsoftonline.com/<TENANT_ID>/v2.0
+DICOMDB_OIDC_CLIENT_ID=<APP_CLIENT_ID>
+DICOMDB_OIDC_CLIENT_SECRET=<APP_CLIENT_SECRET>
+DICOMDB_OIDC_REDIRECT_URI=https://dicomdb.example.org/auth/oidc/callback
+DICOMDB_OIDC_ADMIN_GROUPS=PACS-Admins
+DICOMDB_LOCAL_LOGIN_ENABLED=true
+```
+
+- **Auto-provisioning & Role Sync:** OIDC users are automatically provisioned in `users` on first sign-in, and their admin role is synced from `DICOMDB_OIDC_GROUPS_CLAIM` (`groups` by default) on each login.
+- **Break-Glass Access:** Set `DICOMDB_LOCAL_LOGIN_ENABLED=false` to enforce SSO-only for staff while keeping `pacsadmin` break-glass login available at `/login?local=1`.
+
+---
+
 ## Running Tests & Troubleshooting Verification
 
 The test suite is **100% safe to run on a production server**—every test uses an isolated temporary SQLite database and never touches `data/pacs_inventory.db`. Run it after a `git pull` upgrade, a Python upgrade, or when troubleshooting to verify authentication, multi-AE-title CRUD, dynamic fields, routing, DICOM validation, Calling AET overrides, `.docx` & `.xlsx` import, exports, and backup/restore.

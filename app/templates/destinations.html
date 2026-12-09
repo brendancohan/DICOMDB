@@ -5,7 +5,7 @@
   <h1>Routing Destinations <span class="badge">{{ pagination.total }}</span></h1>
 </div>
 
-{% if not is_admin %}
+{% if can_edit_inventory %}
 <div class="card">
   <h2 style="margin-top:0; font-size:1.05rem;">Add Destination (PACS, VNA, Worklist, AI, Print)</h2>
   <form method="post" action="/destinations" class="form-grid" style="align-items:end;">

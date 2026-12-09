@@ -62,7 +62,8 @@ async function runConnectivityTest(url, payload, resultElId) {
     });
     const data = await resp.json();
     if (el) {
-      el.textContent = data.message || (data.ok ? "OK" : "Failed");
+      const stamp = data.checked_at ? " (" + data.checked_at + ")" : "";
+      el.textContent = (data.message || (data.ok ? "OK" : "Failed")) + stamp;
       el.className = "test-result " + (data.ok ? "test-ok" : "test-fail");
     }
   } catch (err) {
@@ -73,14 +74,14 @@ async function runConnectivityTest(url, payload, resultElId) {
   }
 }
 
-function runEchoTest(host, port, calledAet, resultElId) {
+function runEchoTest(host, port, calledAet, resultElId, aeTitleId) {
   const input = document.getElementById("calling-aet-input");
   const callingAet = input ? input.value.trim() : "";
-  return runConnectivityTest(
-    "/api/test-echo",
-    { host: host, port: port, called_aet: calledAet, calling_aet: callingAet },
-    resultElId
-  );
+  const payload = { host: host, port: port, called_aet: calledAet, calling_aet: callingAet };
+  if (aeTitleId !== undefined && aeTitleId !== null) {
+    payload.ae_title_id = aeTitleId;
+  }
+  return runConnectivityTest("/api/test-echo", payload, resultElId);
 }
 
 function runAllConnectivityTests(kind) {
@@ -104,3 +105,111 @@ function addRouteRow() {
     container.appendChild(tpl.content.cloneNode(true));
   }
 }
+
+(function () {
+  const selectAll = document.getElementById("bulk-select-all");
+  const bar = document.getElementById("bulk-action-bar");
+  const countBadge = document.getElementById("bulk-selected-count");
+  const rowCbs = Array.from(document.querySelectorAll(".bulk-row-cb"));
+  if (!bar || rowCbs.length === 0) return;
+
+  const selectedIds = () => rowCbs.filter((cb) => cb.checked).map((cb) => cb.value);
+
+  const syncBar = () => {
+    const ids = selectedIds();
+    bar.style.display = ids.length > 0 ? "flex" : "none";
+    if (countBadge) {
+      countBadge.textContent = ids.length + " selected";
+    }
+    if (selectAll) {
+      selectAll.checked = ids.length > 0 && ids.length === rowCbs.length;
+    }
+  };
+
+  if (selectAll) {
+    selectAll.addEventListener("change", () => {
+      rowCbs.forEach((cb) => {
+        cb.checked = selectAll.checked;
+      });
+      syncBar();
+    });
+  }
+  rowCbs.forEach((cb) => cb.addEventListener("change", syncBar));
+
+  ["bulk-status-form", "bulk-route-form"].forEach((formId) => {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    form.addEventListener("submit", () => {
+      form.querySelectorAll('input[name="modality_ids"]').forEach((el) => el.remove());
+      selectedIds().forEach((id) => {
+        const hidden = document.createElement("input");
+        hidden.type = "hidden";
+        hidden.name = "modality_ids";
+        hidden.value = id;
+        form.appendChild(hidden);
+      });
+    });
+  });
+
+  const echoBtn = document.getElementById("bulk-echo-btn");
+  const echoStatus = document.getElementById("bulk-echo-status");
+  if (echoBtn) {
+    echoBtn.addEventListener("click", async () => {
+      const ids = selectedIds().map((x) => parseInt(x, 10));
+      if (ids.length === 0) return;
+      if (echoStatus) echoStatus.textContent = "Running C-ECHO sweep...";
+      echoBtn.disabled = true;
+      try {
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const headers = { "Content-Type": "application/json" };
+        if (csrfMeta && csrfMeta.content) {
+          headers["X-CSRF-Token"] = csrfMeta.content;
+        }
+        const resp = await fetch("/api/bulk-echo", {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify({ modality_ids: ids }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          if (echoStatus) echoStatus.textContent = data.message || "Sweep failed";
+          return;
+        }
+        if (echoStatus) {
+          echoStatus.textContent =
+            "Sweep complete: " +
+            data.ok_count +
+            " OK, " +
+            data.fail_count +
+            " failed, " +
+            data.skipped_count +
+            " skipped";
+        }
+        const byMod = {};
+        (data.results || []).forEach((r) => {
+          const cur = byMod[r.modality_id] || { anyFail: false, checkedAt: "" };
+          if (!r.ok) cur.anyFail = true;
+          if (r.checked_at && r.checked_at > cur.checkedAt) cur.checkedAt = r.checked_at;
+          byMod[r.modality_id] = cur;
+        });
+        Object.keys(byMod).forEach((modId) => {
+          const cell = document.querySelector('[data-connectivity-cell="' + modId + '"]');
+          if (!cell) return;
+          const info = byMod[modId];
+          cell.innerHTML =
+            '<span class="badge ' +
+            (info.anyFail ? "badge-danger" : "badge-ok") +
+            '">' +
+            (info.anyFail ? "Fail" : "OK") +
+            '</span><div class="small muted" style="white-space:nowrap;">' +
+            info.checkedAt +
+            "</div>";
+        });
+      } catch (err) {
+        if (echoStatus) echoStatus.textContent = "Sweep error: " + err;
+      } finally {
+        echoBtn.disabled = false;
+      }
+    });
+  }
+})();

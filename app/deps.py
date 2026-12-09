@@ -17,7 +17,8 @@ from app.auth import (
     get_csrf_token,
     get_current_user,
     get_security_warnings,
-    is_admin_user,
+    is_breakglass_admin,
+    is_user_admin,
     verify_anon_csrf_token,
     verify_csrf_token,
 )
@@ -53,14 +54,17 @@ def require_user(
     return user
 
 
-def require_admin(user: str = Depends(require_user)) -> str:
-    if not is_admin_user(user):
+def require_admin(
+    user: str = Depends(require_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> str:
+    if not is_user_admin(conn, user):
         raise HTTPException(status_code=403, detail="Administrator access required")
     return user
 
 
 def require_standard_user(user: str = Depends(require_user)) -> str:
-    if is_admin_user(user):
+    if is_breakglass_admin(user):
         raise HTTPException(
             status_code=403,
             detail="The pacsadmin account is read-only for inventory and documentation. Sign in with a named user account to make changes.",
@@ -106,13 +110,16 @@ def base_context(
 ) -> dict:
     conflicts = find_conflicts(conn)
     current_user = get_current_user(request) or settings.username
-    is_admin = is_admin_user(current_user)
+    is_admin = is_user_admin(conn, current_user)
+    is_readonly_admin = is_breakglass_admin(current_user)
     return {
         "request": request,
         "active_nav": active_nav,
         "conflict_count": conflicts["total_count"],
         "username": current_user,
         "is_admin": is_admin,
+        "is_readonly_admin": is_readonly_admin,
+        "can_edit_inventory": not is_readonly_admin,
         "csrf_token": get_csrf_token(request),
         "security_warnings": get_security_warnings(conn) if is_admin else [],
         **extra,

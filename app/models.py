@@ -563,27 +563,50 @@ def save_modality(
         )
 
     # Replace AE titles and map index -> new id for route linking
+    prior_checks: dict[tuple[str, str, int | None], tuple[str, int | None, str, str]] = {}
+    if old:
+        for prev_ae in old.get("ae_titles", []):
+            key = (
+                (prev_ae.get("ae_title") or "").strip(),
+                (prev_ae.get("ip_address") or "").strip(),
+                prev_ae.get("port"),
+            )
+            if prev_ae.get("last_check_ok") is not None:
+                prior_checks[key] = (
+                    str(prev_ae.get("last_check_kind") or ""),
+                    prev_ae.get("last_check_ok"),
+                    str(prev_ae.get("last_check_message") or ""),
+                    str(prev_ae.get("last_check_at") or ""),
+                )
+
     conn.execute("DELETE FROM modality_ae_titles WHERE modality_id = ?", (modality_id,))
     ae_id_by_index: dict[int, int] = {}
     for idx, ae in enumerate(ae_titles):
         aet = (ae.get("ae_title") or "").strip()
         if not aet:
             continue
+        ae_ip = (ae.get("ip_address") or "").strip()
         port_val = int(ae["port"]) if str(ae.get("port") or "").strip().isdigit() else None
+        prev_check = prior_checks.get((aet, ae_ip, port_val), ("", None, "", ""))
         cur_ae = conn.execute(
             """
             INSERT INTO modality_ae_titles
-                (modality_id, ae_title, role_label, ip_address, port, notes, display_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (modality_id, ae_title, role_label, ip_address, port, notes, display_order,
+                 last_check_kind, last_check_ok, last_check_message, last_check_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 modality_id,
                 aet,
                 (ae.get("role_label") or "").strip(),
-                (ae.get("ip_address") or "").strip(),
+                ae_ip,
                 port_val,
                 (ae.get("notes") or "").strip(),
                 idx,
+                prev_check[0],
+                prev_check[1],
+                prev_check[2],
+                prev_check[3],
             ),
         )
         if cur_ae.lastrowid is None:
@@ -663,6 +686,127 @@ def delete_modality(conn: sqlite3.Connection, modality_id: int, editor_label: st
         {"deleted": row["device_name"]},
     )
     conn.commit()
+
+
+def record_ae_check_result(
+    conn: sqlite3.Connection,
+    ae_title_id: int,
+    kind: str,
+    ok: bool,
+    message: str,
+) -> str:
+    """Persist the latest TCP or C-ECHO connectivity result for an AE title."""
+    conn.execute(
+        """
+        UPDATE modality_ae_titles
+        SET last_check_kind = ?,
+            last_check_ok = ?,
+            last_check_message = ?,
+            last_check_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE id = ?
+        """,
+        (kind, 1 if ok else 0, message, ae_title_id),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT last_check_at FROM modality_ae_titles WHERE id = ?",
+        (ae_title_id,),
+    ).fetchone()
+    return str(row["last_check_at"]) if row else ""
+
+
+def bulk_update_modality_status(
+    conn: sqlite3.Connection,
+    modality_ids: list[int],
+    new_status: str,
+    editor_label: str,
+) -> int:
+    """Update status for multiple modalities and record audit entries."""
+    if new_status not in MODALITY_STATUSES:
+        raise ValueError(f"Invalid status: {new_status}")
+    updated = 0
+    for mod_id in dict.fromkeys(modality_ids):
+        row = conn.execute(
+            "SELECT id, device_name, status FROM modalities WHERE id = ?",
+            (mod_id,),
+        ).fetchone()
+        if not row or row["status"] == new_status:
+            continue
+        conn.execute(
+            "UPDATE modalities SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+            (new_status, mod_id),
+        )
+        record_audit(
+            conn,
+            "modality",
+            mod_id,
+            row["device_name"],
+            "update",
+            editor_label,
+            {"status": {"old": row["status"], "new": new_status}, "bulk": True},
+        )
+        updated += 1
+    conn.commit()
+    return updated
+
+
+def bulk_assign_route(
+    conn: sqlite3.Connection,
+    modality_ids: list[int],
+    destination_id: int,
+    direction: str,
+    notes: str,
+    editor_label: str,
+) -> tuple[int, int]:
+    """Assign a route to multiple modalities, skipping duplicates. Returns (added, skipped)."""
+    dest = conn.execute(
+        "SELECT id, name FROM destinations WHERE id = ?",
+        (destination_id,),
+    ).fetchone()
+    if not dest:
+        raise ValueError("Destination not found.")
+    if direction not in ROUTE_DIRECTIONS:
+        raise ValueError(f"Invalid route direction: {direction}")
+
+    added = 0
+    skipped = 0
+    cleaned_notes = notes.strip()
+    for mod_id in dict.fromkeys(modality_ids):
+        mod = conn.execute(
+            "SELECT id, device_name FROM modalities WHERE id = ?",
+            (mod_id,),
+        ).fetchone()
+        if not mod:
+            continue
+        existing = conn.execute(
+            """
+            SELECT 1 FROM modality_routes
+            WHERE modality_id = ? AND destination_id = ? AND direction = ?
+            """,
+            (mod_id, destination_id, direction),
+        ).fetchone()
+        if existing:
+            skipped += 1
+            continue
+        conn.execute(
+            """
+            INSERT INTO modality_routes (modality_id, ae_title_id, destination_id, direction, notes)
+            VALUES (?, NULL, ?, ?, ?)
+            """,
+            (mod_id, destination_id, direction, cleaned_notes),
+        )
+        record_audit(
+            conn,
+            "modality",
+            mod_id,
+            mod["device_name"],
+            "update",
+            editor_label,
+            {"bulk_route_added": {"destination": dest["name"], "direction": direction}},
+        )
+        added += 1
+    conn.commit()
+    return added, skipped
 
 
 # ---------------------------------------------------------------------------
@@ -910,9 +1054,98 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,32}$")
 
 def list_users(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
-        "SELECT id, username, is_admin, is_active, created_at FROM users ORDER BY is_admin DESC, username ASC"
+        "SELECT id, username, is_admin, is_active, auth_provider, created_at "
+        "FROM users ORDER BY is_admin DESC, username ASC"
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def provision_oidc_user(
+    conn: sqlite3.Connection,
+    subject: str,
+    username: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    """Create or update an OIDC-authenticated user and sync its admin role."""
+    cleaned_sub = subject.strip()
+    cleaned_name = username.strip()[:64] or cleaned_sub[:64]
+    existing = conn.execute(
+        "SELECT id, username, is_admin, is_active FROM users "
+        "WHERE auth_provider = 'oidc' AND external_subject = ?",
+        (cleaned_sub,),
+    ).fetchone()
+
+    if existing is not None:
+        if not existing["is_active"]:
+            raise ValueError("This user account has been disabled.")
+        new_admin = 1 if is_admin else 0
+        target_name = existing["username"]
+        if cleaned_name and cleaned_name != existing["username"]:
+            collision = conn.execute(
+                "SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?",
+                (cleaned_name, existing["id"]),
+            ).fetchone()
+            if not collision:
+                target_name = cleaned_name
+        if target_name != existing["username"] or new_admin != existing["is_admin"]:
+            conn.execute(
+                "UPDATE users SET username = ?, is_admin = ? WHERE id = ?",
+                (target_name, new_admin, existing["id"]),
+            )
+            record_audit(
+                conn,
+                "user",
+                existing["id"],
+                target_name,
+                "update",
+                target_name,
+                {
+                    "auth_provider": "oidc",
+                    "is_admin": {"old": bool(existing["is_admin"]), "new": bool(new_admin)},
+                },
+            )
+            conn.commit()
+        return dict(
+            conn.execute(
+                "SELECT id, username, is_admin, is_active, auth_provider, created_at FROM users WHERE id = ?",
+                (existing["id"],),
+            ).fetchone()
+        )
+
+    candidate = cleaned_name
+    if is_admin_user(candidate):
+        candidate = f"{candidate}_sso"
+    suffix = 2
+    while conn.execute(
+        "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (candidate,)
+    ).fetchone():
+        candidate = f"{cleaned_name[:58]}_{suffix}"
+        suffix += 1
+
+    cur = conn.execute(
+        """
+        INSERT INTO users (username, password_hash, is_admin, is_active, auth_provider, external_subject)
+        VALUES (?, '!oidc', ?, 1, 'oidc', ?)
+        """,
+        (candidate, 1 if is_admin else 0, cleaned_sub),
+    )
+    user_id = cur.lastrowid
+    record_audit(
+        conn,
+        "user",
+        user_id,
+        candidate,
+        "create",
+        candidate,
+        {"auth_provider": "oidc", "is_admin": bool(is_admin)},
+    )
+    conn.commit()
+    return dict(
+        conn.execute(
+            "SELECT id, username, is_admin, is_active, auth_provider, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
 
 
 def create_user(

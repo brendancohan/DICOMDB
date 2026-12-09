@@ -1,6 +1,7 @@
 import asyncio
 import sqlite3
 from typing import Any
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -20,6 +21,8 @@ from app.dicom_utils import test_dicom_echo, test_tcp_connection, validate_ae_ti
 from app.models import (
     MODALITY_STATUSES,
     ROUTE_DIRECTIONS,
+    bulk_assign_route,
+    bulk_update_modality_status,
     count_modalities,
     delete_modality,
     get_modality,
@@ -30,6 +33,7 @@ from app.models import (
     list_locations,
     list_modalities,
     list_modality_types,
+    record_ae_check_result,
     save_modality,
 )
 
@@ -39,12 +43,19 @@ router = APIRouter(dependencies=[Depends(require_user)])
 class TcpTestRequest(BaseModel):
     host: str
     port: int
+    ae_title_id: int | None = None
 
 
 class EchoTestRequest(BaseModel):
     host: str
     port: int
     called_aet: str
+    calling_aet: str | None = None
+    ae_title_id: int | None = None
+
+
+class BulkEchoRequest(BaseModel):
+    modality_ids: list[int]
     calling_aet: str | None = None
 
 
@@ -58,6 +69,7 @@ def inventory_page(
     destination_id: str = "",
     page: str = "1",
     per_page: str = "25",
+    bulk_msg: str = "",
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
     parsed_destination_id = int(destination_id.strip()) if destination_id.strip().isdigit() else None
@@ -110,6 +122,8 @@ def inventory_page(
             locations=locations,
             modality_types=list_modality_types(conn),
             modality_statuses=MODALITY_STATUSES,
+            route_directions=ROUTE_DIRECTIONS,
+            bulk_msg=bulk_msg,
             filters={
                 "q": q,
                 "modality_type": modality_type,
@@ -384,9 +398,69 @@ def remove_modality(
     return RedirectResponse(url="/", status_code=303)
 
 
+@router.post("/modalities/bulk-status", dependencies=[Depends(require_standard_user)])
+async def bulk_status_update(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RedirectResponse:
+    form = await request.form()
+    modality_ids = [int(str(x)) for x in form.getlist("modality_ids") if str(x).strip().isdigit()]
+    new_status = str(form.get("status") or "").strip()
+    if not modality_ids:
+        return RedirectResponse(url="/?bulk_msg=No+modalities+selected.", status_code=303)
+    try:
+        updated = bulk_update_modality_status(conn, modality_ids, new_status, get_editor_label(request))
+        msg = f"Updated status to '{new_status}' for {updated} modality(ies)."
+    except ValueError as exc:
+        msg = str(exc)
+    return RedirectResponse(url=f"/?bulk_msg={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/modalities/bulk-route", dependencies=[Depends(require_standard_user)])
+async def bulk_route_assign(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RedirectResponse:
+    form = await request.form()
+    modality_ids = [int(str(x)) for x in form.getlist("modality_ids") if str(x).strip().isdigit()]
+    dest_raw = str(form.get("destination_id") or "").strip()
+    direction = str(form.get("direction") or "Send").strip()
+    notes = str(form.get("notes") or "")
+    if not modality_ids or not dest_raw.isdigit():
+        return RedirectResponse(
+            url="/?bulk_msg=Select+at+least+one+modality+and+a+destination.",
+            status_code=303,
+        )
+    try:
+        added, skipped = bulk_assign_route(
+            conn,
+            modality_ids=modality_ids,
+            destination_id=int(dest_raw),
+            direction=direction,
+            notes=notes,
+            editor_label=get_editor_label(request),
+        )
+        msg = f"Assigned route to {added} modality(ies) ({skipped} already had this route)."
+    except ValueError as exc:
+        msg = str(exc)
+    return RedirectResponse(url=f"/?bulk_msg={quote_plus(msg)}", status_code=303)
+
+
 @router.post("/api/test-tcp")
-async def api_test_tcp(payload: TcpTestRequest) -> JSONResponse:
+async def api_test_tcp(
+    payload: TcpTestRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> JSONResponse:
     result = await asyncio.to_thread(test_tcp_connection, payload.host, payload.port)
+    if payload.ae_title_id is not None:
+        checked_at = record_ae_check_result(
+            conn,
+            payload.ae_title_id,
+            "tcp",
+            bool(result.get("ok")),
+            str(result.get("message") or ""),
+        )
+        result["checked_at"] = checked_at
     return JSONResponse(result)
 
 
@@ -410,4 +484,84 @@ async def api_test_echo(
         payload.called_aet,
         calling_aet,
     )
+    if payload.ae_title_id is not None:
+        checked_at = record_ae_check_result(
+            conn,
+            payload.ae_title_id,
+            "echo",
+            bool(result.get("ok")),
+            str(result.get("message") or ""),
+        )
+        result["checked_at"] = checked_at
     return JSONResponse(result)
+
+
+@router.post("/api/bulk-echo")
+async def api_bulk_echo(
+    payload: BulkEchoRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> JSONResponse:
+    calling_aet = (payload.calling_aet or "").strip() or get_setting(
+        conn, "calling_aet", settings.calling_aet
+    )
+    issues = validate_ae_title(calling_aet)
+    if issues:
+        return JSONResponse(
+            {"ok": False, "message": f"Invalid Calling AET: {' '.join(issues)}"},
+            status_code=400,
+        )
+
+    targets: list[tuple[int, int, str, str, int]] = []
+    skipped_count = 0
+    for mod_id in dict.fromkeys(payload.modality_ids):
+        mod = get_modality(conn, mod_id)
+        if not mod:
+            continue
+        for ae in mod["ae_titles"]:
+            eff_ip = (ae.get("ip_address") or mod.get("ip_address") or "").strip()
+            port = ae.get("port")
+            if not eff_ip or not port:
+                skipped_count += 1
+                continue
+            targets.append((mod_id, int(ae["id"]), str(ae["ae_title"]), eff_ip, int(port)))
+
+    sem = asyncio.Semaphore(10)
+
+    async def _run_one(target: tuple[int, int, str, str, int]) -> dict[str, Any]:
+        mod_id, ae_id, called_aet, host, port = target
+        async with sem:
+            res = await asyncio.to_thread(test_dicom_echo, host, port, called_aet, calling_aet)
+        return {
+            "modality_id": mod_id,
+            "ae_title_id": ae_id,
+            "ae_title": called_aet,
+            "ok": bool(res.get("ok")),
+            "message": str(res.get("message") or ""),
+        }
+
+    results = list(await asyncio.gather(*[_run_one(t) for t in targets]))
+    ok_count = 0
+    fail_count = 0
+    for item in results:
+        checked_at = record_ae_check_result(
+            conn,
+            int(item["ae_title_id"]),
+            "echo",
+            bool(item["ok"]),
+            str(item["message"]),
+        )
+        item["checked_at"] = checked_at
+        if item["ok"]:
+            ok_count += 1
+        else:
+            fail_count += 1
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "ok_count": ok_count,
+            "fail_count": fail_count,
+            "skipped_count": skipped_count,
+            "results": results,
+        }
+    )

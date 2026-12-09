@@ -22,6 +22,18 @@ _BASE_DIR = Path(__file__).resolve().parent.parent
 _load_dotenv(_BASE_DIR / ".env")
 
 
+def _parse_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_csv(name: str) -> tuple[str, ...]:
+    raw = os.getenv(name, "")
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
 @dataclass(frozen=True)
 class Settings:
     host: str = os.getenv("DICOMDB_HOST", "0.0.0.0")  # noqa: S104
@@ -31,19 +43,21 @@ class Settings:
     username: str = os.getenv("DICOMDB_USERNAME", "pacsadmin")
     default_password: str = os.getenv("DICOMDB_DEFAULT_PASSWORD", "changeme")
     calling_aet: str = os.getenv("DICOMDB_CALLING_AET", "DICOMDB")
-    cookie_secure: bool = os.getenv("DICOMDB_COOKIE_SECURE", "false").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-    proxy_headers: bool = os.getenv("DICOMDB_PROXY_HEADERS", "false").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+    cookie_secure: bool = _parse_bool("DICOMDB_COOKIE_SECURE", False)
+    proxy_headers: bool = _parse_bool("DICOMDB_PROXY_HEADERS", False)
     forwarded_allow_ips: str = os.getenv("DICOMDB_FORWARDED_ALLOW_IPS", "127.0.0.1")
+    oidc_enabled: bool = _parse_bool("DICOMDB_OIDC_ENABLED", False)
+    oidc_provider_name: str = os.getenv("DICOMDB_OIDC_PROVIDER_NAME", "Single Sign-On")
+    oidc_issuer: str = os.getenv("DICOMDB_OIDC_ISSUER", "")
+    oidc_client_id: str = os.getenv("DICOMDB_OIDC_CLIENT_ID", "")
+    oidc_client_secret: str = os.getenv("DICOMDB_OIDC_CLIENT_SECRET", "")
+    oidc_redirect_uri: str = os.getenv("DICOMDB_OIDC_REDIRECT_URI", "")
+    oidc_scopes: str = os.getenv("DICOMDB_OIDC_SCOPES", "openid profile email")
+    oidc_username_claim: str = os.getenv("DICOMDB_OIDC_USERNAME_CLAIM", "preferred_username")
+    oidc_groups_claim: str = os.getenv("DICOMDB_OIDC_GROUPS_CLAIM", "groups")
+    oidc_admin_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_ADMIN_GROUPS")
+    oidc_allowed_groups: tuple[str, ...] = _parse_csv("DICOMDB_OIDC_ALLOWED_GROUPS")
+    local_login_enabled: bool = _parse_bool("DICOMDB_LOCAL_LOGIN_ENABLED", True)
 
 
 settings = Settings()

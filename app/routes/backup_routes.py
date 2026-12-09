@@ -10,7 +10,7 @@ from app.auth import (
     authenticate_user,
     get_current_user,
     get_editor_label,
-    is_admin_user,
+    is_user_admin,
     set_password,
 )
 from app.backup_utils import (
@@ -48,7 +48,7 @@ def _backup_context(
     message: str = "",
     error: str = "",
 ) -> dict:
-    admin = is_admin_user(get_current_user(request))
+    admin = is_user_admin(conn, get_current_user(request))
     return base_context(
         request,
         conn,
@@ -178,6 +178,21 @@ def change_own_password(
     current_user: str = Depends(require_user),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HTMLResponse:
+    row = conn.execute(
+        "SELECT auth_provider FROM users WHERE username = ? COLLATE NOCASE",
+        (current_user,),
+    ).fetchone()
+    if row and row["auth_provider"] != "local":
+        return templates.TemplateResponse(
+            request,
+            "backup.html",
+            _backup_context(
+                request,
+                conn,
+                error="Password changes for SSO accounts are managed by your identity provider.",
+            ),
+            status_code=400,
+        )
     if not authenticate_user(conn, current_user, current_password):
         return templates.TemplateResponse(
             request,

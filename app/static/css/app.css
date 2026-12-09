@@ -249,3 +249,15 @@ tr:hover td { background: #f8fafc; }
   align-items: center;
   margin-top: 0.5rem;
 }
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.65rem 1rem;
+  margin-bottom: 0.75rem;
+}

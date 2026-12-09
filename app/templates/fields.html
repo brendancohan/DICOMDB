@@ -8,7 +8,7 @@
   </a>
 </div>
 
-{% if not is_admin %}
+{% if can_edit_inventory %}
 <div class="card">
   <h2 style="margin-top:0; font-size:1.05rem;">Add New Field</h2>
   <form method="post" action="/fields" class="form-grid" style="align-items:end;">
@@ -48,20 +48,20 @@
   <table>
     <thead>
       <tr>
-        {% if not is_admin %}<th>Order</th>{% endif %}
+        {% if can_edit_inventory %}<th>Order</th>{% endif %}
         <th>Label</th>
         <th>Key</th>
         <th>Type</th>
         <th>Section</th>
         <th>Table</th>
         <th>Status</th>
-        {% if not is_admin %}<th>Actions</th>{% endif %}
+        {% if can_edit_inventory %}<th>Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for f in fields %}
       <tr>
-        {% if not is_admin %}
+        {% if can_edit_inventory %}
         <td class="flex">
           <form method="post" action="/fields/{{ f.id }}/move" style="margin:0;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -83,7 +83,7 @@
         <td>
           {% if f.archived %}<span class="badge">Archived</span>{% else %}<span class="badge badge-ok">Active</span>{% endif %}
         </td>
-        {% if not is_admin %}
+        {% if can_edit_inventory %}
         <td>
           <form method="post" action="/fields/{{ f.id }}/toggle-archive" style="margin:0;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -93,7 +93,7 @@
         {% endif %}
       </tr>
       {% else %}
-      <tr><td colspan="{{ 8 if not is_admin else 6 }}" class="muted">No custom fields defined yet.</td></tr>
+      <tr><td colspan="{{ 8 if can_edit_inventory else 6 }}" class="muted">No custom fields defined yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

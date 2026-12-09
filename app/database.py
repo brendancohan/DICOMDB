@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     is_admin INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
+    auth_provider TEXT NOT NULL DEFAULT 'local',
+    external_subject TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
@@ -54,7 +56,11 @@ CREATE TABLE IF NOT EXISTS modality_ae_titles (
     ip_address TEXT NOT NULL DEFAULT '',
     port INTEGER,
     notes TEXT NOT NULL DEFAULT '',
-    display_order INTEGER NOT NULL DEFAULT 0
+    display_order INTEGER NOT NULL DEFAULT 0,
+    last_check_kind TEXT NOT NULL DEFAULT '',
+    last_check_ok INTEGER,
+    last_check_message TEXT NOT NULL DEFAULT '',
+    last_check_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS destinations (
@@ -123,6 +129,36 @@ def init_db(db_path: str) -> None:
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        user_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+        for col_name, col_def in (
+            ("auth_provider", "TEXT NOT NULL DEFAULT 'local'"),
+            ("external_subject", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col_name not in user_cols:
+                conn.execute(
+                    f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"  # noqa: S608
+                )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_users_provider_sub "
+            "ON users(auth_provider, external_subject)"
+        )
+        ae_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(modality_ae_titles)").fetchall()
+        }
+        for col_name, col_def in (
+            ("last_check_kind", "TEXT NOT NULL DEFAULT ''"),
+            ("last_check_ok", "INTEGER"),
+            ("last_check_message", "TEXT NOT NULL DEFAULT ''"),
+            ("last_check_at", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col_name not in ae_cols:
+                conn.execute(
+                    f"ALTER TABLE modality_ae_titles ADD COLUMN {col_name} {col_def}"  # noqa: S608
+                )
         count = conn.execute("SELECT COUNT(*) FROM modality_types").fetchone()[0]
         if count == 0:
             for idx, name in enumerate(DEFAULT_MODALITY_TYPES, start=1):

@@ -14,6 +14,15 @@
       {% if error %}
         <div class="alert alert-error">{{ error }}</div>
       {% endif %}
+      {% if oidc_enabled %}
+        <a href="/auth/oidc/login" class="btn btn-primary" style="width:100%; justify-content:center; margin-bottom:0.75rem;">
+          Sign in with {{ oidc_provider_name }}
+        </a>
+        {% if show_local_form %}
+          <div class="small muted" style="text-align:center; margin:0.65rem 0;">or sign in locally</div>
+        {% endif %}
+      {% endif %}
+      {% if show_local_form %}
       <form method="post" action="/login">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="field" style="margin-bottom:0.75rem;">
@@ -24,8 +33,13 @@
           <label for="password">Password</label>
           <input id="password" name="password" type="password" required autocomplete="current-password">
         </div>
-        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Sign In</button>
+        <button type="submit" class="btn {% if oidc_enabled %}{% else %}btn-primary{% endif %}" style="width:100%; justify-content:center;">Sign In</button>
       </form>
+      {% elif oidc_enabled and not local_login_enabled %}
+        <div class="small muted" style="text-align:center; margin-top:0.5rem;">
+          <a href="/login?local=1">Break-glass admin login</a>
+        </div>
+      {% endif %}
     </div>
   </main>
 </body>

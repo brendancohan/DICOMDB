@@ -3,12 +3,16 @@
 {% block content %}
 <div class="page-header">
   <h1>Modality Inventory <span class="badge">{{ pagination.total }}</span></h1>
-  {% if not is_admin %}
+  {% if can_edit_inventory %}
   <div class="flex">
     <a href="/modalities/new" class="btn btn-primary">+ Add Modality</a>
   </div>
   {% endif %}
 </div>
+
+{% if bulk_msg %}
+  <div class="alert" style="background:#dcfce7; border:1px solid #86efac; color:#15803d;">{{ bulk_msg }}</div>
+{% endif %}
 
 <div class="card">
   <form method="get" action="/" class="form-grid" style="align-items:end;">
@@ -90,7 +94,11 @@
         <input type="checkbox" class="col-toggle" data-col="core:status" data-default-visible="1" checked>
         Status
       </label>
-      {% if not is_admin %}
+      <label class="small flex" style="gap:0.25rem;">
+        <input type="checkbox" class="col-toggle" data-col="core:connectivity" data-default-visible="1" checked>
+        Connectivity
+      </label>
+      {% if can_edit_inventory %}
       <label class="small flex" style="gap:0.25rem;">
         <input type="checkbox" class="col-toggle" data-col="core:actions" data-default-visible="1" checked>
         Actions
@@ -108,10 +116,46 @@
   </details>
 </div>
 
+<div id="bulk-action-bar" class="bulk-bar no-print" style="display:none;">
+  <span id="bulk-selected-count" class="badge badge-info">0 selected</span>
+  {% if can_edit_inventory %}
+  <form id="bulk-status-form" method="post" action="/modalities/bulk-status" class="flex" style="margin:0;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <select name="status" aria-label="Bulk status" class="per-page-select">
+      {% for s in modality_statuses %}
+        <option value="{{ s }}">{{ s }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm">Apply Status</button>
+  </form>
+  {% if destinations %}
+  <form id="bulk-route-form" method="post" action="/modalities/bulk-route" class="flex" style="margin:0;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <select name="destination_id" aria-label="Bulk destination" class="per-page-select">
+      {% for d in destinations %}
+        <option value="{{ d.id }}">{{ d.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="direction" aria-label="Bulk route direction" class="per-page-select">
+      {% for rd in route_directions %}
+        <option value="{{ rd }}">{{ rd }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm">Assign Route</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  <button type="button" class="btn btn-sm" id="bulk-echo-btn">Run C-ECHO Sweep</button>
+  <span id="bulk-echo-status" class="small muted"></span>
+</div>
+
 <div class="card table-wrap">
   <table>
     <thead>
       <tr>
+        <th scope="col" class="no-print" style="width:2rem;">
+          <input type="checkbox" id="bulk-select-all" aria-label="Select all modalities">
+        </th>
         <th scope="col" data-col-cell="core:device_name">Device Name</th>
         <th scope="col" data-col-cell="core:modality_type">Type</th>
         <th scope="col" data-col-cell="core:location">Location</th>
@@ -119,10 +163,11 @@
         <th scope="col" data-col-cell="core:ae_titles">AE Titles</th>
         <th scope="col" data-col-cell="core:routes">Routes</th>
         <th scope="col" data-col-cell="core:status">Status</th>
+        <th scope="col" data-col-cell="core:connectivity">Connectivity</th>
         {% for f in field_defs %}
           <th scope="col" data-col-cell="{{ f.key }}">{{ f.label }}</th>
         {% endfor %}
-        {% if not is_admin %}
+        {% if can_edit_inventory %}
         <th scope="col" data-col-cell="core:actions">Actions</th>
         {% endif %}
       </tr>
@@ -130,6 +175,9 @@
     <tbody>
       {% for m in modalities %}
       <tr>
+        <td class="no-print">
+          <input type="checkbox" class="bulk-row-cb" value="{{ m.id }}" aria-label="Select {{ m.device_name }}">
+        </td>
         <td data-col-cell="core:device_name"><a href="/modalities/{{ m.id }}"><strong>{{ m.device_name }}</strong></a><br><span class="small muted">{{ m.manufacturer }} {{ m.model }}</span></td>
         <td data-col-cell="core:modality_type"><span class="badge badge-info">{{ m.modality_type }}</span></td>
         <td data-col-cell="core:location">{{ m.location }}</td>
@@ -153,6 +201,21 @@
           {% elif m.status == 'Maintenance' %}<span class="badge badge-warn">Maintenance</span>
           {% else %}<span class="badge">{{ m.status }}</span>{% endif %}
         </td>
+        <td data-col-cell="core:connectivity" data-connectivity-cell="{{ m.id }}">
+          {% set tested_aes = m.ae_titles | selectattr('last_check_ok', 'ne', none) | list %}
+          {% if tested_aes %}
+            {% set failed_aes = tested_aes | selectattr('last_check_ok', 'equalto', 0) | list %}
+            {% set latest_at = (tested_aes | map(attribute='last_check_at') | list | sort)[-1] %}
+            {% if failed_aes %}
+              <span class="badge badge-danger">Fail</span>
+            {% else %}
+              <span class="badge badge-ok">OK</span>
+            {% endif %}
+            <div class="small muted" style="white-space:nowrap;">{{ latest_at }}</div>
+          {% else %}
+            <span class="muted small">Untested</span>
+          {% endif %}
+        </td>
         {% for f in field_defs %}
           <td data-col-cell="{{ f.key }}">
             {% set val = m.custom_fields.get(f.key, '') %}
@@ -165,7 +228,7 @@
             {% endif %}
           </td>
         {% endfor %}
-        {% if not is_admin %}
+        {% if can_edit_inventory %}
         <td data-col-cell="core:actions">
           <a href="/modalities/{{ m.id }}/edit" class="btn btn-sm">Edit</a>
         </td>
@@ -173,8 +236,8 @@
       </tr>
       {% else %}
       <tr>
-        <td colspan="{{ (8 if not is_admin else 7) + field_defs|length }}" class="muted" style="text-align:center; padding:1.5rem;">
-          No modalities found.{% if not is_admin %} <a href="/modalities/new">Add your first modality</a> or <a href="/import">import a .docx</a>.{% endif %}
+        <td colspan="{{ (10 if not can_edit_inventory else 9) + field_defs|length }}" class="muted" style="text-align:center; padding:1.5rem;">
+          No modalities found.{% if can_edit_inventory %} <a href="/modalities/new">Add your first modality</a> or <a href="/import">import a .docx</a>.{% endif %}
         </td>
       </tr>
       {% endfor %}

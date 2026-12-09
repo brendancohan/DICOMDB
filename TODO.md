@@ -1,11 +1,11 @@
 # DicomDB TODO & Backlog
 
 ## Identity Provider (IdP) Integration
-- [ ] Choose protocol/provider (OIDC such as Microsoft Entra ID / Okta / Authentik / Keycloak, LDAP/Active Directory, SAML, or reverse-proxy header auth like `Remote-User` / `X-Forwarded-User`).
-- [ ] Design account auto-provisioning in the `users` table on first login and IdP group/claim mapping to admin vs. standard user roles.
-- [ ] Keep `pacsadmin` as a local break-glass administrator account.
-- [ ] Support configurable local username/password login fallback alongside SSO (e.g., via `.env` flags).
-- [ ] Ensure IdP usernames/identities flow cleanly into `audit_log` attribution.
+- [x] Choose protocol/provider (OIDC such as Microsoft Entra ID / Okta / Authentik / Keycloak, LDAP/Active Directory, SAML, or reverse-proxy header auth like `Remote-User` / `X-Forwarded-User`).
+- [x] Design account auto-provisioning in the `users` table on first login and IdP group/claim mapping to admin vs. standard user roles.
+- [x] Keep `pacsadmin` as a local break-glass administrator account.
+- [x] Support configurable local username/password login fallback alongside SSO (e.g., via `.env` flags).
+- [x] Ensure IdP usernames/identities flow cleanly into `audit_log` attribution.
 
 ## Security & Access Control Hardening
 - [x] Restrict admin-only backup/restore routes in `app/routes/backup_routes.py` (`/backup/download`, `/backup/safety/{filename}`, `/backup/restore`) to `require_admin` and align UI visibility in `app/templates/backup.html` (keeping `/backup/settings` and `/backup/modality-types*` editable by standard staff).
@@ -21,5 +21,5 @@
 
 ## Optional / Next-Phase Features
 - [x] Add pagination to the inventory (`app/routes/modality_routes.py`) and audit log (`app/routes/audit_routes.py`) views.
-- [ ] Persist last TCP / `C-ECHO` connectivity check results and timestamps per AE Title and display status in the inventory table.
-- [ ] Add bulk inventory actions (multi-select for status updates, route assignments, or fleet-wide `C-ECHO` sweeps).
+- [x] Persist last TCP / `C-ECHO` connectivity check results and timestamps per AE Title and display status in the inventory table.
+- [x] Add bulk inventory actions (multi-select for status updates, route assignments, or fleet-wide `C-ECHO` sweeps).

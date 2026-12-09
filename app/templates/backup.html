@@ -85,20 +85,25 @@
         <tr>
           <td>
             <strong>{{ u.username }}</strong>
+            {% if u.auth_provider == 'oidc' %}<span class="badge">SSO</span>{% endif %}
             {% if u.is_admin %}<span class="badge badge-info">Admin</span>{% endif %}
           </td>
           <td>
             {% if u.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge">Disabled</span>{% endif %}
           </td>
           <td>
+            {% if u.auth_provider == 'local' %}
             <form method="post" action="/backup/users/{{ u.id }}/password" class="flex" style="margin:0;">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="password" name="new_password" required placeholder="New password">
               <button type="submit" class="btn btn-sm">Reset</button>
             </form>
+            {% else %}
+              <span class="small muted">Managed by IdP</span>
+            {% endif %}
           </td>
           <td class="flex">
-            {% if not u.is_admin %}
+            {% if not u.is_admin or u.auth_provider == 'oidc' %}
               <form method="post" action="/backup/users/{{ u.id }}/toggle-active" style="margin:0;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn btn-sm">{{ 'Disable' if u.is_active else 'Enable' }}</button>
